@@ -21,6 +21,31 @@ The milestone is complete when a user can:
 
 The milestone proves a representative, explicitly specified subset of the base game's sheet data and calculations. It does not promise complete character-generation automation or every rule in the book. The source-review phase defines the exact supported fields, calculations, and examples for human approval.
 
+The first functional milestone was completed on 2026-11-26.
+
+## Second milestone: complete Rogue Trader character sheet
+
+Extend the creature sheet to the complete two-page character sheet printed after page 396 of the 2009 core rulebook (PDF pages 401–402), and add a categorised rulebook library the sheet editor can draw from. The rulebook is the authority on terminology: fields, sections and buttons use its words, such as XP, Adv. Taken, Wounds, Fate Points and Profit Factor. The sheet calculates the mechanics of its editable values and the effects of chosen entries. It does not enforce legal careers, prerequisites or character archetypes; the player and GM agree on those.
+
+The milestone is complete when a user can:
+
+- **G1 Identity.** Edit Character Name, Player Name, Career Path, Rank, Home World, Motivation and Description, and record the Origin Path choices (Home World, Birthright, Lure of the Void, Trials and Travails, Motivation, Career).
+- **G2 Characteristics.** Track the four characteristic advances (Simple, Intermediate, Trained, Expert) per characteristic as Adv. Taken. Taking an advance raises the stored characteristic by 5 and its bonus accordingly.
+- **G3 Skills.** Choose a level for every skill and specialisation on the sheet. The application calculates each skill's Bonus from that level and its characteristic.
+- **G4 Abilities.** Record Talents & Traits, Special Abilities, Psychic Disciplines, Psychic Techniques (Power, Sustain, Range) and Navigator Powers. Apply each entry's mechanical effects, where it has them, to the sheet's calculated values. Entries without one stay on the sheet for reference.
+- **G5 Experience.** Edit XP to Spend directly. Purchasing a library item or advance that costs XP updates XP to Spend and Total XP Spent, using the cost for the character's Career Path where the rulebook varies it. XP to Spend may go negative with a notice rather than a block. Rank is derived from Total XP Spent.
+- **G6 Profit Factor.** Track Starting, Current and Misfortunes.
+- **G7 Movement and Lifting.** Calculate Half Move, Full Move, Charge, Run, Base Leap and Base Jump, and Lift, Carry and Push.
+- **G8 Condition.** Track Wounds (Total, Current, Critical Damage, Fatigue), Fate Points (Total, Current), Corruption (Current Points, Degree, Malignancies) and Insanity (Current Points, Degree, Disorders).
+- **G9 Equipment.** Track Weapons with every printed field (Name, Class, Damage, Type, Pen, Range, ROF, Clip, Reload, Special Rules), Gear, Acquisitions and Mutations. Mark gear, weapons and armour as equipped. Armour points and Type by location (Head, Right Arm, Left Arm, Body, Right Leg, Left Leg) and Armour Weight derive from equipped armour and are not edited directly. Drugs and other consumables carry a quantity the user decrements when one is used.
+- **G10 Self-contained sheets.** Store final calculated values in the sheet. They change only when the user edits values or adds, removes or equips an entry that affects them. Opening a sheet does not recalculate.
+- **G11 Rulebook library.** Browse and select the rulebook's skills, talents, traits, career advances and Special Abilities, Origin Path options, psychic disciplines and techniques, Navigator Powers and mutations, weapons, weapon upgrades and ammunition, armour, gear, drugs and consumables, cybernetics, mutations, Malignancies, mental disorders and adversary profiles. Each category is stored separately on disk. An entry carries its own mechanical effects in a form the sheet can apply, with a short description in our own words and a page citation. Entries do not copy the rulebook's prose.
+- **G12 Bestiary.** Adversary profiles use the creature sheet schema unless a documented hard conflict prevents it. In this milestone the bestiary is loaded and viewed to confirm its entries work as sheets. Rulebook entries are read-only: the sheet marks each document as a read-only catalog entry or an editable user sheet, and the two live in separate folders on disk. A characteristic printed as a dash is recorded as 0. Weapons and gear the profile lists are pre-populated; open choices such as "any one" stay as text for the GM to resolve. Custom monsters, beasts and characters continue to start from a blank sheet and are saved as editable sheets.
+- **G13 Editing.** Edit every manual field on the sheet, select skill levels and characteristic advances, and add items from a searchable picker in the section where they belong.
+- **G14 Presentation.** A presentable main page with diagnostic controls available only in a test mode. New and existing sheets open directly into the sheet. The sheet follows the printed two-page layout as closely as practical, with collapsible long lists.
+
+Excluded from the second milestone: starships and Ship Points, Endeavours and Influence, dice rolling, combat and initiative tracking, temporary or timed effects (drug and consumable effects are described but not applied), Acquisition Tests (made at the table from Profit Factor and situational modifiers, so the sheet needs nothing beyond Profit Factor and the Acquisitions list), enforcement of prerequisites or career legality, manual overrides of derived values including armour, and equipping items from view mode (a planned usability follow-up). The roadmap phases record source-review decisions for rules the sheet does not automate.
+
 ## Product principles
 
 - Keep player and game master functionality built on shared domain logic and reusable interface components.
@@ -36,7 +61,7 @@ Career/class and selected skills, talents, and traits are user-directed using th
 
 A separate authoring workflow may let users create traits and effects, publish them to a local feature library, and select those library entries while editing a sheet.
 
-Later milestones may add NPC libraries, campaigns, encounter participants, initiative tracking, virtual dice, equipment and consumable effects, temporary effects, visual sheet customization, and sharing/import conflict handling. These remain part of the product vision but are outside the first functional milestone.
+Later milestones may add NPC libraries, campaigns, encounter participants, initiative tracking, virtual dice, consumable and temporary effects, equipping from view mode, starships, copying a read-only catalog entry into an editable custom entry, visual sheet customization, and sharing/import conflict handling. These remain part of the product vision but are outside the first two milestones. The second milestone adds the rulebook library, equipped items and their persistent effects.
 
 ## Spec-driven development
 
