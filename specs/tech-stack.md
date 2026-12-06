@@ -85,7 +85,7 @@ The second milestone adds a rulebook library under each system folder, with one 
 
 Use stable IDs for entity filenames. Store exact definition versions so saved instances remain reproducible as templates evolve. Specify storage contracts before adding NPCs, equipment, or campaigns. Use `monsters` consistently instead of the brainstorming document's `beastiery` spelling.
 
-Keep application source, specifications, and the user's runtime library separate. Phase specifications live in `specs/<date_phase_name>`; runtime system definitions are JSON documents, not Markdown phase specifications.
+Keep application source, specifications, and the user's runtime library separate. Active phase specifications live in `specs/<date_phase_name>`, and a verified milestone's phase specifications move to `specs/milestones/<milestone-id>/` as described in the [roadmap working method](roadmap.md#working-method). `npm run check:links` checks that relative Markdown links resolve. Runtime system definitions are JSON documents, not Markdown phase specifications.
 
 ## Persistence and verification
 

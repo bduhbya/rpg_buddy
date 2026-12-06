@@ -20,7 +20,8 @@
     "test:smoke:package": "playwright test --project=packaged",
     "test:smoke": "playwright test",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "check:links": "node scripts/check-markdown-links.mjs"
   },
   "dependencies": {
     "react": "19.3.1",
