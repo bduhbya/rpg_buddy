@@ -1,8 +1,8 @@
 import type { DefinitionReference } from '../domain/definitions/common';
-import { INSTANCE_ROLES } from '../domain/definitions/document-models';
+import { isInstanceRole } from '../domain/definitions/document-models';
 import { DEFINITION_VERSION_PATTERN } from '../domain/definitions/definition-patterns';
 import { isSystemId } from './library-selection';
-import { isRecord } from './logging-contract';
+import { isRecord } from './guards';
 import type { Instance, InstanceRole } from '../domain/definitions/document-models';
 import type { DiagnosticCode } from '../domain/definitions/diagnostics';
 import type { SheetEditHandle } from './sheet-editing-contract';
@@ -68,7 +68,7 @@ export function isSheetCreationRequest(value: unknown): value is SheetCreationRe
     value.selectionRevision < 0 ||
     typeof value.displayName !== 'string' ||
     typeof value.id !== 'string' ||
-    !INSTANCE_ROLES.some((role) => role === value.role)
+    !isInstanceRole(value.role)
   ) {
     return false;
   }

@@ -4,7 +4,7 @@ import type { LibraryResult } from '../shared/library-selection';
 import { noopLogger } from '../shared/logging-contract';
 import type { Logger } from '../shared/logging-contract';
 import type { LibrarySelection } from './library-selection';
-import { isTrustedMainFrame } from './trusted-frame';
+import { createTrustedHandler } from './trusted-frame';
 import { createMainWorkflowLog } from './workflow-log';
 
 /**
@@ -25,15 +25,12 @@ export function createLibraryHandler(
 ) {
   const log = createMainWorkflowLog(logger, 'library.request');
 
-  return async (event: IpcMainInvokeEvent, ...args: unknown[]): Promise<LibraryResult> => {
-    try {
-      const owner = getOwner();
-      if (!isTrustedMainFrame(event, owner, trustedDocument))
-        return log.ipcFailure('FORBIDDEN', 'sender.authorize');
-      if (args.length !== 1 || !isLibraryRequest(args[0])) {
-        return log.ipcFailure('INVALID_REQUEST', 'payload.validate');
-      }
-      const request = args[0];
+  const handle = createTrustedHandler({
+    getOwner,
+    trustedDocument,
+    log,
+    isRequest: isLibraryRequest,
+    dispatch: async (request, owner): Promise<LibraryResult> => {
       switch (request.action) {
         case 'get':
           return await selection.getView();
@@ -42,8 +39,11 @@ export function createLibraryHandler(
         case 'load':
           return await selection.selectSystem(request.systemId);
       }
-    } catch (error) {
-      return log.ipcFailure('UNAVAILABLE', 'request.dispatch', error);
-    }
-  };
+    },
+    dispatchFailureStep: 'request.dispatch',
+    guardAuthorization: true,
+  });
+  // Every reply, including a rejection, is a promise.
+  return async (event: IpcMainInvokeEvent, ...args: unknown[]): Promise<LibraryResult> =>
+    handle(event, ...args);
 }

@@ -1,6 +1,6 @@
 import { DOCUMENT_SCHEMA_VERSION } from '../definitions/schema-version';
 import { calculateBase } from '../calculation/calculate-base';
-import { INSTANCE_ROLES } from '../definitions/document-models';
+import { INSTANCE_ROLES, isInstanceRole } from '../definitions/document-models';
 import type { Instance, InstanceRole } from '../definitions/document-models';
 import type { InMemoryDefinitionCatalog } from '../definition-processing/in-memory-definition-catalog';
 import { resolveDefinitions } from '../definition-processing/resolve-definitions';
@@ -8,8 +8,8 @@ import type { DefinitionRequest } from '../definition-processing/resolve-definit
 import { isUtcTimestamp } from '../definitions/utc-timestamp';
 import { createDomainWorkflowLog } from '../workflow-log';
 import type { DomainLogging } from '../workflow-log';
-import { DefinitionChecks } from './structural-validation';
-import type { ValidationResult } from './structural-validation';
+import { DefinitionChecks } from '../validation/definition-checks';
+import type { ValidationResult } from '../validation/definition-checks';
 
 export interface CreateInstanceRequest extends DefinitionRequest {
   role: InstanceRole;
@@ -39,10 +39,8 @@ export function createInstance(
 ): ValidationResult<Instance> {
   const log = createDomainWorkflowLog(logging, 'instance.create');
   const checks = new DefinitionChecks(diagnosticSource);
-  if (checks.object(request, '', ['system', 'template', 'role'])) {
-    checks.reference(request.system, '/system');
-    checks.reference(request.template, '/template');
-    if (!INSTANCE_ROLES.some((role) => role === request.role))
+  if (checks.definitionRequest(request, ['role'])) {
+    if (!isInstanceRole(request.role))
       checks.issue('/role', `Expected one of: ${INSTANCE_ROLES.join(', ')}.`);
   }
   const validated = checks.result<CreateInstanceRequest>(request);

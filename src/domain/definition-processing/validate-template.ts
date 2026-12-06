@@ -1,8 +1,8 @@
 import type { Template } from '../definitions/document-models';
 import { checkExpression } from './validate-expression';
 import { checkSections } from '../instances/check-sections';
-import { childPointer, DefinitionChecks } from '../instances/structural-validation';
-import type { JsonObject, ValidationResult } from '../instances/structural-validation';
+import { childPointer, DefinitionChecks } from '../validation/definition-checks';
+import type { JsonObject, ValidationResult } from '../validation/definition-checks';
 
 // Check shared field properties, then validate input bounds or derived expression syntax.
 function checkField(
@@ -92,8 +92,9 @@ export function validateTemplate(value: unknown, document: string): ValidationRe
     if (typeof id !== 'string') return;
     const previous = seen.get(id);
     if (previous !== undefined) {
-      checks.issue(pointer, 'ID must be unique within its declaration scope.', 'DUPLICATE_ID');
-      checks.diagnostics[checks.diagnostics.length - 1].related = [{ document, pointer: previous }];
+      checks.issue(pointer, 'ID must be unique within its declaration scope.', 'DUPLICATE_ID', [
+        { document, pointer: previous },
+      ]);
     } else seen.set(id, pointer);
   };
   for (const kind of ['inputs', 'derived'] as const) {

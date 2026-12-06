@@ -4,17 +4,13 @@ import type { Diagnostic, DiagnosticLocation } from '../definitions/diagnostics'
 import type { SystemManifest, Template } from '../definitions/document-models';
 import { validateSystemManifest } from './validate-manifest';
 import { validateTemplate } from './validate-template';
-import { DefinitionChecks } from '../instances/structural-validation';
-import type { ValidationResult } from '../instances/structural-validation';
+import { DefinitionChecks } from '../validation/definition-checks';
+import type { ValidationResult } from '../validation/definition-checks';
+import type { LocatedDefinition } from '../validation/located-definition';
 
 export interface ParsedDefinition {
   document: string;
   value: unknown;
-}
-
-export interface LocatedDefinition<T> {
-  document: string;
-  value: T;
 }
 
 /** Lookup locations describe the requesting reference, never filesystem authority. */

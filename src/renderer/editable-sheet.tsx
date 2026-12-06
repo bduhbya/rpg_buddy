@@ -2,54 +2,18 @@ import { useEffect, useRef, useState } from 'react';
 import type { Ref } from 'react';
 import type { Instance } from '../domain/definitions/document-models';
 import { sameInstanceContent } from '../domain/instances/same-instance-content';
-import type {
-  SheetEditHandle,
-  SheetEditPreviewRequest,
-  SheetEditResult,
-} from '../shared/sheet-editing-contract';
-import type { SheetSaveDestination, SheetSavingResult } from '../shared/sheet-saving-contract';
+import type { SheetEditHandle, SheetEditResult } from '../shared/sheet-editing-contract';
 import type { SheetDraft, SheetEditor } from './sheet-edit-controls';
 import type { SheetView } from './sheet-view';
 import { RogueTraderSheet } from './rogue-trader-sheet';
+import { previewDrafts, useDraftPreview } from './use-draft-preview';
+import { diagnosticMessages, saveFailure, useSaveDestinations } from './use-save-destinations';
 
 interface EditableSheetProps {
   view: SheetView;
   heading: Ref<HTMLHeadingElement>;
   back(): void;
   onSaved(): void;
-}
-
-// Give the user a next step for bridge failures and preserve actionable persistence diagnostics.
-function saveFailure(result: Extract<SheetSavingResult, { ok: false }>): string {
-  if (result.diagnostics?.length) return result.diagnostics.map(({ message }) => message).join(' ');
-  switch (result.code) {
-    case 'STALE_SHEET':
-      return 'This sheet is no longer available for saving. Return to the main page and open or create it again.';
-    case 'INVALID_DESTINATION':
-      return 'That save location is no longer available. Choose a current library location and retry.';
-    case 'BUSY':
-      return 'Another save is in progress. Wait for it to finish, then retry.';
-    default:
-      return 'The save service is unavailable. Try again.';
-  }
-}
-
-// Keep invalid or unavailable previews actionable through the ordinary edit workflow.
-async function previewDrafts(
-  handle: SheetEditHandle,
-  drafts: ReadonlyMap<string, SheetDraft>,
-): Promise<boolean> {
-  const operations: SheetEditPreviewRequest['operations'] = [];
-  for (const { operation } of drafts.values()) {
-    if (!operation || operation[0] === 'discard-changes') return true;
-    operations.push(operation);
-  }
-  try {
-    const result = await window.rpgBuddy.previewSheetEdits({ ...handle, operations });
-    return !result.ok || result.hasChanges;
-  } catch {
-    return true;
-  }
 }
 
 /**
@@ -66,23 +30,27 @@ export function EditableSheet({ view, heading, back, onSaved }: EditableSheetPro
   const [status, setStatus] = useState('');
   const [activity, setActivity] = useState<'apply' | 'save' | 'discard' | 'check'>();
   const busy = activity !== undefined;
-  const [destinations, setDestinations] = useState<SheetSaveDestination[]>([]);
-  const [destinationId, setDestinationId] = useState('');
-  const [listing, setListing] = useState(Boolean(view.editHandle));
-  const [destinationIssue, setDestinationIssue] = useState('');
-  const [destinationAttempt, setDestinationAttempt] = useState(0);
+  const {
+    destinations,
+    destinationId,
+    setDestinationId,
+    listing,
+    destinationIssue,
+    hasSaved,
+    setHasSaved,
+    reloadDestinations,
+  } = useSaveDestinations(handle);
   const [saveIssue, setSaveIssue] = useState('');
   const pending = useRef(false);
   const editButton = useRef<HTMLButtonElement>(null);
   const [baseline, setBaseline] = useState(view.sheet);
-  const [hasSaved, setHasSaved] = useState(false);
-  const [preview, setPreview] = useState<{
-    drafts: typeof drafts;
-    sheet: Instance;
-    hasChanges: boolean;
-  }>();
-  const pendingChanges =
-    preview?.drafts === drafts && preview.sheet === sheet ? preview.hasChanges : undefined;
+  const { pendingChanges, recordPreview } = useDraftPreview({
+    editing,
+    busy,
+    drafts,
+    sheet,
+    handle,
+  });
   const hasChanges = drafts.size ? pendingChanges : !sameInstanceContent(sheet, baseline);
   const canSave = Boolean(destinationId) && !listing && !busy && (!hasSaved || hasChanges === true);
   const unsavedDialog = useRef<HTMLDialogElement>(null);
@@ -104,56 +72,6 @@ export function EditableSheet({ view, heading, back, onSaved }: EditableSheetPro
       focusMode.current = false;
     }
   }, [busy, editing, error, sheet]);
-
-  // Refresh choices on entry and retry, using the latest revision and ignoring obsolete replies.
-  useEffect(() => {
-    let active = true;
-    queueMicrotask(async () => {
-      if (!active || !handle.current) return;
-      try {
-        const result = await window.rpgBuddy.sheetSaving({ ...handle.current, action: 'list' });
-        if (!active) return;
-        if (result.ok && result.action === 'list' && result.destinations.length) {
-          setDestinations(result.destinations);
-          setHasSaved(result.hasSaved);
-          setDestinationId(result.destinations[0].id);
-        } else {
-          setDestinationIssue(result.ok ? 'No save locations are available.' : saveFailure(result));
-        }
-      } catch {
-        if (active) setDestinationIssue('Save locations could not be loaded. Try again.');
-      } finally {
-        if (active) setListing(false);
-      }
-    });
-    return () => {
-      active = false;
-    };
-  }, [destinationAttempt]);
-
-  // Ignore late replies after a draft or authoritative revision changes.
-  useEffect(() => {
-    if (!editing || busy || !drafts.size || !handle.current) return;
-    let current = true;
-    const revision = handle.current;
-    queueMicrotask(async () => {
-      if (!current) return;
-      const hasChanges = await previewDrafts(revision, drafts);
-      if (current) setPreview({ drafts, sheet, hasChanges });
-    });
-    return () => {
-      current = false;
-    };
-  }, [busy, drafts, editing, sheet]);
-
-  // Retry location discovery after transport failure or a destination change.
-  function reloadDestinations() {
-    setDestinations([]);
-    setDestinationId('');
-    setDestinationIssue('');
-    setListing(true);
-    setDestinationAttempt((attempt) => attempt + 1);
-  }
 
   // Keep unsubmitted drafts together for the sheet-level actions.
   function setDraft(key: string, draft: SheetDraft | undefined) {
@@ -189,7 +107,7 @@ export function EditableSheet({ view, heading, back, onSaved }: EditableSheetPro
         if (!result.ok) {
           focusId.current = draft.focusId;
           const detail =
-            result.diagnostics?.map(({ message }) => message).join(' ') ??
+            (result.diagnostics && diagnosticMessages(result.diagnostics)) ??
             (result.code === 'STALE_SHEET'
               ? 'This sheet is no longer available for editing. Return to the main page and open or create it again.'
               : 'The edit could not be applied. Try again.');
@@ -291,7 +209,7 @@ export function EditableSheet({ view, heading, back, onSaved }: EditableSheetPro
       pending.current = true;
       setActivity('check');
       changed = await previewDrafts(handle.current, drafts);
-      setPreview({ drafts, sheet, hasChanges: changed });
+      recordPreview({ drafts, sheet, hasChanges: changed });
       pending.current = false;
       setActivity(undefined);
     }

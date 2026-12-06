@@ -1,5 +1,5 @@
 import { SLUG_PATTERN } from '../domain/definitions/definition-patterns';
-import { isRecord } from './logging-contract';
+import { isRecord } from './guards';
 
 export const LIBRARY_API_VERSION = 1;
 export const LIBRARY_SELECTION_CHANNEL = 'library:selection';

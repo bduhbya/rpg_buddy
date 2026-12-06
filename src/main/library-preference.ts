@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { isRecord } from '../shared/logging-contract';
+import { isRecord } from '../shared/guards';
 
 export const LIBRARY_PREFERENCE_FILE = 'library-preference.json';
 

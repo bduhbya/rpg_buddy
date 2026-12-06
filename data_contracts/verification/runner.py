@@ -3,12 +3,12 @@ from __future__ import annotations
 
 import unittest
 
-from .tests import test_contracts, test_features
+from .tests import test_integrity, test_schemas
 
 
 class ContractTests(
-    test_contracts.ContractSchemaTests,
-    test_features.FeatureTests,
+    test_schemas.SchemaTests,
+    test_integrity.IntegrityTests,
 ):
     """Compatibility suite: every focused scenario is inherited exactly once."""
 

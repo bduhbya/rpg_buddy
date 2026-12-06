@@ -1,7 +1,7 @@
 import type { Diagnostic, DiagnosticCode } from '../domain/definitions/diagnostics';
 import type { Instance } from '../domain/definitions/document-models';
 import type { InstanceEditOperation } from '../domain/instances/edit-instance';
-import { isOperationId, isRecord } from './logging-contract';
+import { isOperationId, isRecord } from './guards';
 import { isRogueTraderRulebookEntryId } from './rogue-trader-rulebook-entries';
 import type { RogueTraderRulebookEntryId } from './rogue-trader-rulebook-entries';
 

@@ -1,4 +1,4 @@
-"""Run the file-contract verifier; production game rules belong in TypeScript.
+"""Run the data-integrity verifier; contract rules and game rules belong in TypeScript.
 
 Usage remains: python data_contracts/verify_contracts.py
 Focused check: append ContractTests.test_schema_and_fixture_links

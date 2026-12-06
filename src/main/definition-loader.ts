@@ -1,10 +1,6 @@
-import { planCalculations } from '../domain/calculation/plan-calculations';
-import { checkDerivedExpressionTypes } from '../domain/definition-processing/validate-expression';
+import { checkTemplateFormulas } from '../domain/definition-processing/check-template-formulas';
 import { createInMemoryDefinitionCatalog } from '../domain/definition-processing/in-memory-definition-catalog';
-import type {
-  InMemoryDefinitionCatalog,
-  LocatedDefinition,
-} from '../domain/definition-processing/in-memory-definition-catalog';
+import type { InMemoryDefinitionCatalog } from '../domain/definition-processing/in-memory-definition-catalog';
 import { resolveDefinitions } from '../domain/definition-processing/resolve-definitions';
 import type {
   DefinitionRequest,
@@ -13,14 +9,14 @@ import type {
 import { validateSystemManifest } from '../domain/definition-processing/validate-manifest';
 import { validateTemplate } from '../domain/definition-processing/validate-template';
 import type { DefinitionReference } from '../domain/definitions/common';
-import type { DiagnosticCode } from '../domain/definitions/diagnostics';
 import type { SystemManifest, Template } from '../domain/definitions/document-models';
 import { sameJsonContent } from '../domain/definitions/json-content';
-import { DefinitionChecks } from '../domain/instances/structural-validation';
-import type { ValidationResult } from '../domain/instances/structural-validation';
+import { DefinitionChecks } from '../domain/validation/definition-checks';
+import type { ValidationResult } from '../domain/validation/definition-checks';
+import type { LocatedDefinition } from '../domain/validation/located-definition';
 import { noopLogger } from '../shared/logging-contract';
 import type { Logger } from '../shared/logging-contract';
-import { readLibraryJson, resolveLibraryRoot } from './library-json';
+import { libraryFailure, readLibraryJson, resolveLibraryRoot } from './library-json';
 import {
   activeSystemManifestPath,
   archivedSystemManifestPath,
@@ -33,18 +29,6 @@ export interface LoadedSystem {
   catalog: InMemoryDefinitionCatalog;
 }
 
-type LoadFailure = Extract<ValidationResult<never>, { success: false }>;
-
-// Wrap one loader diagnostic in the same result format as domain validation.
-function failure(
-  document: string,
-  code: DiagnosticCode,
-  message: string,
-  pointer = '',
-): LoadFailure {
-  return { success: false, diagnostics: [{ document, code, message, pointer }] };
-}
-
 // Validate the manifest's structure and match its identity to the system path and archive revision.
 async function readManifest(root: string, document: string, id: string, version?: string) {
   const parsed = await readLibraryJson(root, document, 'definition');
@@ -52,10 +36,15 @@ async function readManifest(root: string, document: string, id: string, version?
   const manifest = validateSystemManifest(parsed.value, document);
   if (!manifest.success) return manifest;
   if (manifest.value.id !== id) {
-    return failure(document, 'IDENTITY_MISMATCH', 'System ID must match its directory.', '/id');
+    return libraryFailure(
+      document,
+      'IDENTITY_MISMATCH',
+      'System ID must match its directory.',
+      '/id',
+    );
   }
   if (version !== undefined && manifest.value.version !== version) {
-    return failure(
+    return libraryFailure(
       document,
       'IDENTITY_MISMATCH',
       'System version must match its archive directory.',
@@ -77,10 +66,15 @@ async function readTemplate(
   const template = validateTemplate(parsed.value, document);
   if (!template.success) return template;
   if (template.value.id !== reference.id) {
-    return failure(document, 'IDENTITY_MISMATCH', 'Template ID must match its directory.', '/id');
+    return libraryFailure(
+      document,
+      'IDENTITY_MISMATCH',
+      'Template ID must match its directory.',
+      '/id',
+    );
   }
   if (template.value.version !== reference.version) {
-    return failure(
+    return libraryFailure(
       document,
       'IDENTITY_MISMATCH',
       'Template version must match its directory.',
@@ -88,7 +82,7 @@ async function readTemplate(
     );
   }
   if (template.value.system.id !== system.id) {
-    return failure(
+    return libraryFailure(
       document,
       'IDENTITY_MISMATCH',
       'Template system ID must match its system directory.',
@@ -97,10 +91,9 @@ async function readTemplate(
   }
   // Check the dependency graph and operand types without running any formulas.
   const located = { document, value: template.value };
-  const order = planCalculations(located);
-  if (!order.success) return order;
   const checks = new DefinitionChecks(document);
-  checkDerivedExpressionTypes(template.value, checks);
+  const order = checkTemplateFormulas(located, checks);
+  if (!order.success) return order;
   return checks.result<LocatedDefinition<Template>>(located);
 }
 
@@ -157,7 +150,7 @@ export async function loadActiveSystem(
     if (!archive.success) return log.diagnosticFailure(archive, 'archive.read');
     if (!sameJsonContent(active.value, archive.value)) {
       return log.diagnosticFailure(
-        failure(
+        libraryFailure(
           archivedManifestPath,
           'DEFINITION_CONFLICT',
           'The active manifest and its exact archive must have identical contents.',
@@ -224,10 +217,7 @@ export async function loadExactDefinitions(
   log.record({ step: 'definitions.load', outcome: 'started', level: 'debug' });
   try {
     const checks = new DefinitionChecks('definition request');
-    if (checks.object(definitionReferences, '', ['system', 'template'])) {
-      checks.reference(definitionReferences.system, '/system');
-      checks.reference(definitionReferences.template, '/template');
-    }
+    checks.definitionRequest(definitionReferences);
     const validatedReferences = checks.result<DefinitionRequest>(definitionReferences);
     if (!validatedReferences.success)
       return log.diagnosticFailure(validatedReferences, 'request.validate');
@@ -251,7 +241,7 @@ export async function loadExactDefinitions(
       )
     ) {
       return log.diagnosticFailure(
-        failure(
+        libraryFailure(
           archivedManifestPath,
           'IDENTITY_MISMATCH',
           'The requested exact template must be listed in the archived manifest.',

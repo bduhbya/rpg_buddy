@@ -1,5 +1,5 @@
-import { childPointer } from './structural-validation';
-import type { DefinitionChecks } from './structural-validation';
+import { childPointer } from '../validation/definition-checks';
+import type { DefinitionChecks } from '../validation/definition-checks';
 
 type SectionFields =
   | { kind: 'template'; locations: ReadonlyMap<string, string> }
@@ -37,8 +37,8 @@ export function checkSections(
               idPointer,
               'ID must be unique within its declaration scope.',
               'DUPLICATE_ID',
+              [{ document: checks.document, pointer: previous }],
             );
-            checks.diagnostics.at(-1)!.related = [{ document: checks.document, pointer: previous }];
           } else {
             checks.issue(idPointer, 'Section ID must be unique.', 'DUPLICATE_ID');
           }

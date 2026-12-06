@@ -1,13 +1,13 @@
-import { checkDerivedExpressionTypes } from '../definition-processing/validate-expression';
+import { checkTemplateFormulas } from '../definition-processing/check-template-formulas';
 import type { Expression } from '../definitions/expressions';
+import { expressionOperand, expressionOperation } from './expression-operations';
 import type { Template } from '../definitions/document-models';
-import type { LocatedDefinition } from '../definition-processing/in-memory-definition-catalog';
-import { planCalculations } from './plan-calculations';
+import type { LocatedDefinition } from '../validation/located-definition';
 import { validateTemplate } from '../definition-processing/validate-template';
 import { validateEntryEffects } from './validate-entry-effects';
 import { applyEffectOperation } from './effect-operations';
-import { childPointer, DefinitionChecks } from '../instances/structural-validation';
-import type { ValidationResult } from '../instances/structural-validation';
+import { childPointer, DefinitionChecks } from '../validation/definition-checks';
+import type { ValidationResult } from '../validation/definition-checks';
 
 // Evaluate against known field values, evaluating only the selected conditional branch.
 function evaluateExpression(
@@ -16,45 +16,19 @@ function evaluateExpression(
   values: Map<string, number>,
   checks: DefinitionChecks,
 ): number | boolean | undefined {
-  let result: number;
-  switch (expression.op) {
-    case 'constant':
-      result = expression.value;
-      break;
-    case 'field':
-      return values.get(expression.id);
-    case 'if': {
-      const condition = evaluateExpression(
-        expression.condition,
-        `${pointer}/condition`,
-        values,
-        checks,
-      );
-      if (condition === undefined) return undefined;
-      const branch = condition ? 'then' : 'else';
-      return evaluateExpression(expression[branch], `${pointer}/${branch}`, values, checks);
-    }
-    case 'floor': {
-      const operand = evaluateExpression(expression.value, `${pointer}/value`, values, checks);
-      if (operand === undefined) return undefined;
-      result = Math.floor(operand as number);
-      break;
-    }
-    default: {
-      const left = evaluateExpression(expression.left, `${pointer}/left`, values, checks);
-      const right = evaluateExpression(expression.right, `${pointer}/right`, values, checks);
-      if (left === undefined || right === undefined) return undefined;
-      if (expression.op === 'equal') return left === right;
-      if (expression.op === 'divide' && right === 0) {
-        checks.issue(`${pointer}/right`, 'Division by zero is not permitted.', 'DIVISION_BY_ZERO');
-        return undefined;
-      }
-      result =
-        expression.op === 'multiply'
-          ? (left as number) * (right as number)
-          : (left as number) / (right as number);
-    }
-  }
+  const operation = expressionOperation(expression.op);
+  const value = operation.evaluate(expression, {
+    operand: (key) =>
+      evaluateExpression(expressionOperand(expression, key), `${pointer}/${key}`, values, checks),
+    field: (id) => values.get(id),
+    fail: (key, message, code) => {
+      checks.issue(`${pointer}/${key}`, message, code);
+      return undefined;
+    },
+  });
+  // Field reads, comparisons and conditionals return their value unchanged.
+  if (value === undefined || !operation.checkedNumber) return value;
+  const result = value as number;
   if (!Number.isFinite(result)) {
     checks.issue(pointer, 'Calculation produced a nonfinite number.', 'NONFINITE_RESULT');
     return undefined;
@@ -85,15 +59,15 @@ export function calculateDerived(
   // Establish the template's structure, dependency order and effect targets before evaluation.
   const validated = validateTemplate(template.value, template.document);
   if (!validated.success) return validated;
-  const evaluationOrder = planCalculations(template);
+  // Formula type diagnostics wait in checks so they are reported together with input diagnostics.
+  const checks = new DefinitionChecks(template.document);
+  const evaluationOrder = checkTemplateFormulas(template, checks);
   if (!evaluationOrder.success) return evaluationOrder;
   const effectsByTarget = validateEntryEffects(
     template.value,
     entries ?? { document: template.document, value: [] },
   );
   if (!effectsByTarget.success) return effectsByTarget;
-  const checks = new DefinitionChecks(template.document);
-  checkDerivedExpressionTypes(template.value, checks);
   // Check input coverage and bounds before using the cache for evaluation.
   const inputChecks = new DefinitionChecks(sourceValues.document);
   const values = new Map<string, number>();

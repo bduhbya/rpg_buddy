@@ -1,6 +1,6 @@
 import { readdir } from 'node:fs/promises';
 import path from 'node:path';
-import { isRecord } from '../shared/logging-contract';
+import { isRecord } from '../shared/guards';
 import type { Logger } from '../shared/logging-contract';
 import { isSystemId } from '../shared/library-selection';
 import type {

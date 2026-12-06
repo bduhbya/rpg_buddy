@@ -2,33 +2,45 @@ import { lstat, readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import type { DiagnosticCode } from '../domain/definitions/diagnostics';
 import { parseStrictJson } from '../domain/definitions/strict-json';
-import type { ValidationResult } from '../domain/instances/structural-validation';
+import type { ValidationResult } from '../domain/validation/definition-checks';
 
-type LoadFailure = Extract<ValidationResult<never>, { success: false }>;
+/** A failed result carrying library diagnostics. */
+export type LibraryFailure = Extract<ValidationResult<never>, { success: false }>;
 type DocumentKind = 'definition' | 'saved sheet';
 
-// Wrap one loader diagnostic in the same result format as domain validation.
-function failure(
+/**
+ * Wrap one library diagnostic in the same failure result as domain validation.
+ * @param document Logical document label, never an absolute path.
+ * @param code Stable diagnostic code.
+ * @param message Message for people.
+ * @param pointer JSON Pointer within the document; the document root by default.
+ * @returns A failed result holding the single diagnostic.
+ */
+export function libraryFailure(
   document: string,
   code: DiagnosticCode,
   message: string,
   pointer = '',
-): LoadFailure {
+): LibraryFailure {
   return { success: false, diagnostics: [{ document, code, message, pointer }] };
 }
 
 // Keep the existing missing-definition code for exact lookup and describe missing sheets separately.
-function missingFile(document: string, kind: DocumentKind, location: string): LoadFailure {
+function missingFile(document: string, kind: DocumentKind, location: string): LibraryFailure {
   const code = kind === 'definition' ? 'DEFINITION_NOT_FOUND' : 'INVALID_VALUE';
-  return failure(document, code, `Supply the ${kind} ${location}.`);
+  return libraryFailure(document, code, `Supply the ${kind} ${location}.`);
 }
 
 // Distinguish missing files from read failures without exposing absolute paths or OS error text.
-function fileFailure(document: string, error: unknown, kind: DocumentKind): LoadFailure {
+function fileFailure(document: string, error: unknown, kind: DocumentKind): LibraryFailure {
   if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') {
     return missingFile(document, kind, 'at its library path');
   }
-  return failure(document, 'INVALID_VALUE', `The ${kind} file or its directory could not be read.`);
+  return libraryFailure(
+    document,
+    'INVALID_VALUE',
+    `The ${kind} file or its directory could not be read.`,
+  );
 }
 
 /**
@@ -38,7 +50,11 @@ function fileFailure(document: string, error: unknown, kind: DocumentKind): Load
  */
 export async function resolveLibraryRoot(root: string): Promise<ValidationResult<string>> {
   if (!path.isAbsolute(root)) {
-    return failure('library selection', 'INVALID_VALUE', 'Choose an absolute library folder.');
+    return libraryFailure(
+      'library selection',
+      'INVALID_VALUE',
+      'Choose an absolute library folder.',
+    );
   }
   try {
     const resolved = await realpath(root);
@@ -46,7 +62,7 @@ export async function resolveLibraryRoot(root: string): Promise<ValidationResult
   } catch {
     // Treat missing and inaccessible folders the same in user-facing feedback.
   }
-  return failure('library selection', 'INVALID_VALUE', 'Choose a readable library folder.');
+  return libraryFailure('library selection', 'INVALID_VALUE', 'Choose a readable library folder.');
 }
 
 /**
@@ -86,7 +102,7 @@ export async function readLibraryJsonWithBytes(
       file = path.join(file, segment);
       const info = await lstat(file);
       if (info.isSymbolicLink()) {
-        return failure(
+        return libraryFailure(
           document,
           'INVALID_VALUE',
           'Use ordinary files and directories inside the library.',
@@ -94,7 +110,7 @@ export async function readLibraryJsonWithBytes(
       }
       const expectedType = index === segments.length - 1 ? info.isFile() : info.isDirectory();
       if (!expectedType) {
-        return failure(
+        return libraryFailure(
           document,
           'INVALID_VALUE',
           'The library path does not contain the expected file or directory.',
@@ -110,7 +126,11 @@ export async function readLibraryJsonWithBytes(
       relative.startsWith('..' + path.sep) ||
       path.isAbsolute(relative)
     ) {
-      return failure(document, 'INVALID_VALUE', `The ${kind} path must stay inside the library.`);
+      return libraryFailure(
+        document,
+        'INVALID_VALUE',
+        `The ${kind} path must stay inside the library.`,
+      );
     }
     // Windows can resolve an incorrectly cased path. Require its on-disk spelling.
     if (relative.split(path.sep).join('/') !== document) {
@@ -126,7 +146,7 @@ export async function readLibraryJsonWithBytes(
     // Reject malformed UTF-8 before parsing can accept replacement characters as text.
     json = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
   } catch {
-    return failure(document, 'INVALID_JSON', `Provide a valid UTF-8 JSON ${kind}.`);
+    return libraryFailure(document, 'INVALID_JSON', `Provide a valid UTF-8 JSON ${kind}.`);
   }
   const parsed = parseStrictJson(json, document);
   return parsed.success ? { success: true, value: { json: parsed.value, bytes } } : parsed;

@@ -86,6 +86,15 @@ export interface Entry {
 export const INSTANCE_ROLES = ['character', 'monster'] as const;
 export type InstanceRole = (typeof INSTANCE_ROLES)[number];
 
+/**
+ * Check whether a value is one of the supported instance roles.
+ * @param value Any value, typically an untrusted request or document property.
+ * @returns True when the value is a supported role.
+ */
+export function isInstanceRole(value: unknown): value is InstanceRole {
+  return INSTANCE_ROLES.some((role) => role === value);
+}
+
 export interface SheetPresentation {
   sections: Section[];
   fields: Record<string, { label: string; unit?: string }>;

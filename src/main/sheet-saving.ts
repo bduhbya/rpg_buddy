@@ -7,7 +7,7 @@ import { saveInstance } from './instance-saver';
 import { savedInstancePath } from './library-paths';
 import type { createSheetEditing } from './sheet-editing';
 import { listSheetSaveDestinations } from './sheet-save-destinations';
-import { isTrustedMainFrame } from './trusted-frame';
+import { createTrustedHandler } from './trusted-frame';
 import { createMainWorkflowLog } from './workflow-log';
 
 /**
@@ -78,20 +78,19 @@ export function createSheetSavingHandler(
   }
 
   // Validate sender and payload before consulting the main-owned edit session.
+  const handle = createTrustedHandler({
+    getOwner,
+    trustedDocument,
+    log: ipcLog,
+    isRequest: isSheetSavingRequest,
+    dispatch: (request) => dispatch(request),
+    dispatchFailureStep: 'request.dispatch',
+  });
+  // Every reply, including a rejection, is a promise.
   return async function handleSheetSaving(
     event: IpcMainInvokeEvent,
     ...args: unknown[]
   ): Promise<SheetSavingResult> {
-    if (!isTrustedMainFrame(event, getOwner(), trustedDocument)) {
-      return ipcLog.ipcFailure('FORBIDDEN', 'sender.authorize');
-    }
-    if (args.length !== 1 || !isSheetSavingRequest(args[0])) {
-      return ipcLog.ipcFailure('INVALID_REQUEST', 'payload.validate');
-    }
-    try {
-      return await dispatch(args[0]);
-    } catch (error) {
-      return ipcLog.ipcFailure('UNAVAILABLE', 'request.dispatch', error);
-    }
+    return handle(event, ...args);
   };
 }

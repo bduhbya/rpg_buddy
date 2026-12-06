@@ -1,6 +1,6 @@
 import { readdir } from 'node:fs/promises';
 import path from 'node:path';
-import { INSTANCE_ROLES } from '../domain/definitions/document-models';
+import { INSTANCE_ROLES, isInstanceRole } from '../domain/definitions/document-models';
 import { NONBLANK_TEXT_PATTERN } from '../domain/definitions/definition-patterns';
 import { createInstance } from '../domain/instances/create-instance';
 import { isSystemId } from '../shared/library-selection';
@@ -133,7 +133,7 @@ export function createSheetWorkflow(
           'template',
         );
       }
-      if (!INSTANCE_ROLES.includes(request.role)) {
+      if (!isInstanceRole(request.role)) {
         const choices = new Intl.ListFormat('en', { type: 'disjunction' }).format(
           INSTANCE_ROLES.map((role) => role.charAt(0).toUpperCase() + role.slice(1)),
         );

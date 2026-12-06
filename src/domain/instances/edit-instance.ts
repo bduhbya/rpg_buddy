@@ -5,11 +5,13 @@ import { resolveDefinitions } from '../definition-processing/resolve-definitions
 import { NONBLANK_TEXT_PATTERN } from '../definitions/definition-patterns';
 import type { Entry, Instance } from '../definitions/document-models';
 import { sameJsonContent } from '../definitions/json-content';
+import { parseUniqueKeyJson } from '../definitions/strict-json';
+import type { UniqueKeyJsonFailure } from '../definitions/strict-json';
 import { isEarlierUtcTimestamp, isUtcTimestamp } from '../definitions/utc-timestamp';
 import { createDomainWorkflowLog } from '../workflow-log';
 import type { DomainLogging } from '../workflow-log';
-import { DefinitionChecks } from './structural-validation';
-import type { ValidationResult } from './structural-validation';
+import { DefinitionChecks } from '../validation/definition-checks';
+import type { ValidationResult } from '../validation/definition-checks';
 
 // Positional arguments keep the untrusted operation boundary limited to primitives.
 export type InstanceEditOperation =
@@ -22,47 +24,26 @@ export type InstanceEditOperation =
 // Parsed entry snapshots stay unknown until entry validation succeeds.
 type EditCandidate = Omit<Instance, 'entries'> & { entries: unknown[] };
 
-// JSON.parse checks syntax. Scan its input separately because parsing drops duplicate keys.
+// Parse an entry snapshot with the shared unique-key rule, reporting at the entry argument.
 function parseEntryJson(text: string, checks: DefinitionChecks): unknown {
-  let entry: unknown;
-  try {
-    entry = JSON.parse(text);
-  } catch {
-    checks.issue('/entry', 'Enter a valid JSON entry snapshot.', 'INVALID_JSON');
-    return undefined;
-  }
+  const parsed = parseUniqueKeyJson(text);
+  if (parsed.success) return parsed.value;
+  checks.issue('/entry', entryParseFailureMessage(parsed), 'INVALID_JSON');
+  return undefined;
+}
 
-  const containers: (Set<string> | undefined)[] = [];
-  let lastStringStart = 0;
-  let lastStringEnd = 0;
-  for (let index = 0; index < text.length; index++) {
-    const token = text[index];
-    if (token === '"') {
-      lastStringStart = index;
-      // Syntax is already valid. Skip escaped characters until the closing quote.
-      while (text[++index] !== '"') {
-        if (text[index] === '\\') index++;
-      }
-      lastStringEnd = index + 1;
-    } else if (token === '{') containers.push(new Set());
-    else if (token === '[') containers.push(undefined);
-    else if (token === '}' || token === ']') containers.pop();
-    else if (token === ':') {
-      // A colon follows an object key. Decode escapes before comparing keys.
-      const key = JSON.parse(text.slice(lastStringStart, lastStringEnd)) as string;
-      const keys = containers.at(-1)!;
-      if (keys.has(key)) {
-        checks.issue(
-          '/entry',
-          'An entry snapshot cannot contain duplicate JSON object keys.',
-          'INVALID_JSON',
-        );
-        return undefined;
-      }
-      keys.add(key);
+// Word each failure reason for an entry snapshot. A new reason fails to compile until it is worded here.
+function entryParseFailureMessage(failure: UniqueKeyJsonFailure): string {
+  switch (failure.reason) {
+    case 'syntax':
+      return 'Enter a valid JSON entry snapshot.';
+    case 'duplicate-key':
+      return 'An entry snapshot cannot contain duplicate JSON object keys.';
+    default: {
+      const unhandled: never = failure;
+      return unhandled;
     }
   }
-  return entry;
 }
 
 // Apply one entry operation. Validate the resulting snapshots together before publishing.
