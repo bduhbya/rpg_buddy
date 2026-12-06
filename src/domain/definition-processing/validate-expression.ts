@@ -1,9 +1,16 @@
+import {
+  EXPRESSION_OPERATION_NAMES,
+  expressionOperand,
+  expressionOperation,
+  isExpressionOperation,
+} from '../calculation/expression-operations';
 import type { Template } from '../definitions/document-models';
 import type { Expression } from '../definitions/expressions';
-import { childPointer } from '../instances/structural-validation';
-import type { DefinitionChecks } from '../instances/structural-validation';
+import { childPointer } from '../validation/definition-checks';
+import type { DefinitionChecks } from '../validation/definition-checks';
 
 const MAX_EXPRESSION_DEPTH = 128;
+const UNSUPPORTED_OPERATION_MESSAGE = `Expected a supported expression operation: ${EXPRESSION_OPERATION_NAMES.slice(0, -1).join(', ')} or ${EXPRESSION_OPERATION_NAMES.at(-1)}.`;
 
 /**
  * Check expression syntax and nesting depth before dependency and type checks.
@@ -37,39 +44,19 @@ function checkExpressionNode(
   }
   const node = value as Record<string, unknown>;
   const at = (key: string) => childPointer(pointer, key);
-  // Each operation has a closed set of properties and recursively checked operands.
-  switch (node.op) {
-    case 'constant':
-      checks.object(node, pointer, ['op', 'value']);
-      checks.number(node.value, at('value'));
-      break;
-    case 'field':
-      checks.object(node, pointer, ['op', 'id']);
-      checks.fieldId(node.id, at('id'));
-      break;
-    case 'floor':
-      checks.object(node, pointer, ['op', 'value']);
-      checkExpressionNode(node.value, at('value'), checks, depth + 1);
-      break;
-    case 'divide':
-    case 'multiply':
-    case 'equal':
-      checks.object(node, pointer, ['op', 'left', 'right']);
-      checkExpressionNode(node.left, at('left'), checks, depth + 1);
-      checkExpressionNode(node.right, at('right'), checks, depth + 1);
-      break;
-    case 'if':
-      checks.object(node, pointer, ['op', 'condition', 'then', 'else']);
-      // Both branches must be well formed, even though evaluation will select only one.
-      for (const key of ['condition', 'then', 'else'])
-        checkExpressionNode(node[key], at(key), checks, depth + 1);
-      break;
-    default:
-      checks.issue(
-        at('op'),
-        'Expected a supported expression operation: constant, field, floor, divide, multiply, equal or if.',
-      );
+  if (!isExpressionOperation(node.op)) {
+    checks.issue(at('op'), UNSUPPORTED_OPERATION_MESSAGE);
+    return;
   }
+  // Each operation has a closed set of properties and recursively checked operands.
+  // Every operand is checked, including both branches of a conditional.
+  const operation = expressionOperation(node.op);
+  const leafKeys = operation.leaf === undefined ? [] : [operation.leaf.key];
+  checks.object(node, pointer, ['op', ...leafKeys, ...operation.operands.map(({ key }) => key)]);
+  if (operation.leaf !== undefined)
+    operation.leaf.check(checks, node[operation.leaf.key], at(operation.leaf.key));
+  for (const { key } of operation.operands)
+    checkExpressionNode(node[key], at(key), checks, depth + 1);
 }
 
 // Check operand types recursively, including both branches of a conditional.
@@ -79,25 +66,15 @@ function checkExpressionType(
   pointer: string,
   checks: DefinitionChecks,
 ): void {
-  const actual = expression.op === 'equal' ? 'boolean' : 'number';
-  if (actual !== expected)
-    checks.issue(pointer, `Expected ${expected} expression, received ${actual}.`, 'TYPE_MISMATCH');
-  switch (expression.op) {
-    case 'floor':
-      checkExpressionType(expression.value, 'number', `${pointer}/value`, checks);
-      break;
-    case 'divide':
-    case 'multiply':
-    case 'equal':
-      checkExpressionType(expression.left, 'number', `${pointer}/left`, checks);
-      checkExpressionType(expression.right, 'number', `${pointer}/right`, checks);
-      break;
-    case 'if':
-      checkExpressionType(expression.condition, 'boolean', `${pointer}/condition`, checks);
-      checkExpressionType(expression.then, 'number', `${pointer}/then`, checks);
-      checkExpressionType(expression.else, 'number', `${pointer}/else`, checks);
-      break;
-  }
+  const operation = expressionOperation(expression.op);
+  if (operation.result !== expected)
+    checks.issue(
+      pointer,
+      `Expected ${expected} expression, received ${operation.result}.`,
+      'TYPE_MISMATCH',
+    );
+  for (const { key, type } of operation.operands)
+    checkExpressionType(expressionOperand(expression, key), type, `${pointer}/${key}`, checks);
 }
 
 /**

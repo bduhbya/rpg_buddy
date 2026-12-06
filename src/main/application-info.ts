@@ -1,5 +1,5 @@
-import { isTrustedMainFrame } from './trusted-frame';
-import type { IpcMainInvokeEvent, WebContents } from 'electron';
+import { createTrustedHandler } from './trusted-frame';
+import type { WebContents } from 'electron';
 import { isApplicationInfoRequest } from '../shared/application-info';
 import type { ApplicationInfo, ApplicationInfoResult } from '../shared/application-info';
 import { noopLogger } from '../shared/logging-contract';
@@ -22,17 +22,13 @@ export function createApplicationInfoHandler(
 ) {
   const log = createMainWorkflowLog(logger, 'application.info');
 
-  return (event: IpcMainInvokeEvent, ...args: unknown[]): ApplicationInfoResult => {
-    try {
-      const owner = getOwner();
-      if (!isTrustedMainFrame(event, owner, trustedDocument))
-        return log.ipcFailure('FORBIDDEN', 'sender.authorize');
-      if (args.length !== 1 || !isApplicationInfoRequest(args[0])) {
-        return log.ipcFailure('INVALID_REQUEST', 'payload.validate');
-      }
-      return { ok: true, info: getInfo() };
-    } catch (error) {
-      return log.ipcFailure('UNAVAILABLE', 'request.dispatch', error);
-    }
-  };
+  return createTrustedHandler({
+    getOwner,
+    trustedDocument,
+    log,
+    isRequest: isApplicationInfoRequest,
+    dispatch: (): ApplicationInfoResult => ({ ok: true, info: getInfo() }),
+    dispatchFailureStep: 'request.dispatch',
+    guardAuthorization: true,
+  });
 }

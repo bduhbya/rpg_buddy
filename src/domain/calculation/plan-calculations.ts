@@ -1,33 +1,18 @@
 import type { DerivedField, Template } from '../definitions/document-models';
 import type { Expression } from '../definitions/expressions';
-import type { LocatedDefinition } from '../definition-processing/in-memory-definition-catalog';
-import { DefinitionChecks } from '../instances/structural-validation';
-import type { ValidationResult } from '../instances/structural-validation';
+import { expressionOperand, expressionOperation } from './expression-operations';
+import type { LocatedDefinition } from '../validation/located-definition';
+import { DefinitionChecks } from '../validation/definition-checks';
+import type { ValidationResult } from '../validation/definition-checks';
 
 // Yield field references and their locations from every expression branch.
 function* references(
   expression: Expression,
   pointer: string,
 ): Generator<{ id: string; pointer: string }> {
-  switch (expression.op) {
-    case 'field':
-      yield { id: expression.id, pointer: `${pointer}/id` };
-      break;
-    case 'floor':
-      yield* references(expression.value, `${pointer}/value`);
-      break;
-    case 'divide':
-    case 'multiply':
-    case 'equal':
-      yield* references(expression.left, `${pointer}/left`);
-      yield* references(expression.right, `${pointer}/right`);
-      break;
-    case 'if':
-      yield* references(expression.condition, `${pointer}/condition`);
-      yield* references(expression.then, `${pointer}/then`);
-      yield* references(expression.else, `${pointer}/else`);
-      break;
-  }
+  if (expression.op === 'field') yield { id: expression.id, pointer: `${pointer}/id` };
+  for (const { key } of expressionOperation(expression.op).operands)
+    yield* references(expressionOperand(expression, key), `${pointer}/${key}`);
 }
 
 /**

@@ -103,17 +103,19 @@ Use [calculateBase](calculation/calculate-base.ts) when you need derived values 
 
 ```mermaid
 flowchart TD
-    A["Located template and complete input map<br/>calculateBase · calculate-base.ts"] --> B["Revalidate template and plan dependencies<br/>validateTemplate · validate-template.ts<br/>planCalculations · plan-calculations.ts"]
+    A["Located template and complete input map<br/>calculateBase · calculate-base.ts"] --> B["Revalidate template and plan dependencies<br/>validateTemplate · validate-template.ts<br/>checkTemplateFormulas · check-template-formulas.ts"]
     B --> C["Check expression types and input values<br/>calculateDerived · calculation-engine.ts"]
     C --> D["Evaluate fields in dependency order<br/>evaluateExpression · calculation-engine.ts"]
-    D --> E["Derived values by field ID<br/>ValidationResult · structural-validation.ts"]
+    D --> E["Derived values by field ID<br/>ValidationResult · definition-checks.ts"]
 ```
 
-The [shared engine](calculation/calculation-engine.ts) revalidates mutable template copies. The [dependency planner](calculation/plan-calculations.ts) checks missing references and cycles before the engine evaluates formulas. The base operation uses an empty entry array.
+The [shared engine](calculation/calculation-engine.ts) revalidates mutable template copies. [Template formula checks](definition-processing/check-template-formulas.ts) run the [dependency planner](calculation/plan-calculations.ts), which checks missing references and cycles, then check expression types. The engine and the main-process definition loader both use them, so a loaded template has passed the same checks the engine applies before it evaluates formulas. The base operation uses an empty entry array.
 
 Inputs must contain exactly the declared own keys, with safe integer values inside their inclusive bounds. Template defaults describe initialization. Callers must supply a complete input map to calculate.
 
 Supported operations are `constant`, `field`, `floor`, `divide`, `multiply`, `equal` and `if`. They form a data-defined expression tree. Every reference must name an input or derived field in the same template.
+
+The [expression operation registry](calculation/expression-operations.ts) holds one entry per operation: its plain-value property and syntax check, its nested operands with their required types, its result type, and its evaluation. The registry is checked with `satisfies` against the `Expression` type, so an operation added to the type without an entry fails to compile. Syntax checking, type checking, dependency planning and evaluation all read the registry instead of switching on the operation name. To add an operation, extend `Expression` and the schema, then add its registry entry.
 
 Both conditional branches contribute dependencies and undergo syntax and type checks. Evaluation executes only the selected branch. Derived fields must produce numbers, with boolean expressions permitted as conditional tests.
 
@@ -161,7 +163,7 @@ flowchart TD
     D --> E
     E --> F["Store the final field value<br/>calculateDerived · calculation-engine.ts"]
     F -->|Next field reads stored values| D
-    F -->|All fields complete| G["Derived values by field ID<br/>ValidationResult · structural-validation.ts"]
+    F -->|All fields complete| G["Derived values by field ID<br/>ValidationResult · definition-checks.ts"]
 ```
 
 [Entry validation](calculation/validate-entry-effects.ts) runs after dependency planning and before expression type and input checks. It validates the closed entry shape and effect targets before arithmetic. Entry diagnostic pointers are relative to the supplied array's logical document root, such as `/0/effects/0/target`.
@@ -189,7 +191,7 @@ Published definition versions are immutable. An existing instance uses its recor
 
 Selected entries own snapshots of their descriptions and explicit effects. Those selections can survive changes to a future feature library. Their effects are part of the instance state, while generic formulas and permitted effect targets belong to the template.
 
-[Document types](definitions/document-models.ts) define the manifest, template, instance and entry shapes. The `definitions/` folder holds [references and metadata](definitions/common.ts), [expression types](definitions/expressions.ts), [diagnostics](definitions/diagnostics.ts), and [identifier and version patterns](definitions/definition-patterns.ts). [Shared structural validation](instances/structural-validation.ts) owns result types, structural checks and pointer escaping. The [expression syntax checker](definition-processing/validate-expression.ts) runs during template validation.
+[Document types](definitions/document-models.ts) define the manifest, template, instance and entry shapes. The `definitions/` folder holds [references and metadata](definitions/common.ts), [expression types](definitions/expressions.ts), [diagnostics](definitions/diagnostics.ts), and [identifier and version patterns](definitions/definition-patterns.ts). The `validation/` folder holds the primitives every validator shares. [Definition checks](validation/definition-checks.ts) own `ValidationResult`, the `DefinitionChecks` accumulator, `childPointer` and `JsonObject`. `DefinitionChecks.issue` accepts optional related locations, and `DefinitionChecks.definitionRequest` checks a request for an exact system and template. [Located definitions](validation/located-definition.ts) pair a parsed value with its diagnostic document label. [Strict JSON parsing](definitions/strict-json.ts) owns the unique-property rule for library files and entry snapshots, and `isInstanceRole` in the document types checks a role. The [expression syntax checker](definition-processing/validate-expression.ts) runs during template validation.
 
 ## Boundaries and upcoming work
 
@@ -207,7 +209,15 @@ Domain modules depend on other domain modules. Filesystem access, Electron, Reac
 | Safe instance saving                                                    | Implemented in the main process in Phase 19.                                         |
 | Reusable feature library and selection provenance                       | Requires its own future specification. Current entries are instance-owned snapshots. |
 
-The Python contract verifier retains schema and fixture integrity checks, including expression types/dependencies and snapshot compatibility. Phase 10 retired its arithmetic tracer and calculation API after migrating acceptance to the TypeScript tests; only TypeScript evaluates derived values.
+The Python contract verifier checks data integrity only: that each JSON Schema is valid, that every example and runtime-library data file conforms to its schema, and that files agree with one another. Contract rules within one document, such as expression types, dependencies, effect conflicts and snapshot compatibility, belong to these TypeScript validators and their tests.
+
+## Application process boundaries
+
+The main process registers every IPC channel except the diagnostic log channel through [createTrustedHandler](../main/trusted-frame.ts). It authorizes the sender as the application's trusted main frame, then validates the argument count and payload, then dispatches. Rejections return `FORBIDDEN` or `INVALID_REQUEST`, and channels that opt in turn a thrown or rejected dispatch into `UNAVAILABLE`. Each failure is logged at the channel's workflow event. The [log channel handler](../main/logging-ipc.ts) performs the same trusted-frame check itself. It also accepts at most 30 requests per second on the channel, rejecting the excess with `RATE_LIMITED`, and returns `INVALID_REQUEST` for an event the renderer may not record. Library failures from the loaders and the saver share [libraryFailure](../main/library-json.ts). Bridge contracts share the [isRecord and isOperationId guards](../shared/guards.ts).
+
+The [preload script](../preload/preload.ts) validates replies on the library, diagnostic log and application information channels. Sheet loading, creation, editing, preview and saving replies pass through unchecked. The main process builds those replies from validated domain results. A new channel should validate its reply in the preload unless the main process builds the reply only from validated domain results.
+
+The [editable sheet](../renderer/editable-sheet.tsx) keeps edit state and actions. Save-destination listing lives in [useSaveDestinations](../renderer/use-save-destinations.ts), and the draft change preview lives in [useDraftPreview](../renderer/use-draft-preview.ts).
 
 ## Verification and maintenance
 

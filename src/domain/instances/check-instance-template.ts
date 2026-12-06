@@ -1,7 +1,7 @@
 import type { Instance, Template } from '../definitions/document-models';
 import { sameJsonContent } from '../definitions/json-content';
-import { childPointer, DefinitionChecks } from './structural-validation';
-import type { ValidationResult } from './structural-validation';
+import { childPointer, DefinitionChecks } from '../validation/definition-checks';
+import type { ValidationResult } from '../validation/definition-checks';
 
 /**
  * Check that a valid snapshot agrees with the resolved exact template without evaluating formulas.

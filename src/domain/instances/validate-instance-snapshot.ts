@@ -1,13 +1,13 @@
 import { checkEntriesAndCollectEffects } from '../calculation/validate-entry-effects';
-import { INSTANCE_ROLES } from '../definitions/document-models';
+import { INSTANCE_ROLES, isInstanceRole } from '../definitions/document-models';
 import type { Instance } from '../definitions/document-models';
 import { DOCUMENT_SCHEMA_VERSION } from '../definitions/schema-version';
 import { isEarlierUtcTimestamp, isUtcTimestamp } from '../definitions/utc-timestamp';
 import { createDomainWorkflowLog } from '../workflow-log';
 import type { DomainLogging } from '../workflow-log';
 import { checkSections } from './check-sections';
-import { childPointer, DefinitionChecks } from './structural-validation';
-import type { JsonObject, ValidationResult } from './structural-validation';
+import { childPointer, DefinitionChecks } from '../validation/definition-checks';
+import type { JsonObject, ValidationResult } from '../validation/definition-checks';
 
 // Narrow a dynamic field map and check the syntax of each own key.
 function readFieldMap(value: unknown, pointer: string, checks: DefinitionChecks, minimum = 0) {
@@ -142,7 +142,7 @@ export function validateInstanceSnapshot(
   checks.reference(value.system, '/system');
   checks.reference(value.template, '/template');
   checks.text(value.displayName, '/displayName');
-  if (!INSTANCE_ROLES.some((role) => role === value.role))
+  if (!isInstanceRole(value.role))
     checks.issue('/role', `Expected one of: ${INSTANCE_ROLES.join(', ')}.`);
   if (Object.hasOwn(value, 'career')) checks.text(value.career, '/career');
   if (Object.hasOwn(value, 'metadata')) checks.metadata(value.metadata, '/metadata');

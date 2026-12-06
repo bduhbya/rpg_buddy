@@ -1,3 +1,5 @@
+import { isOperationId, isRecord } from './guards';
+
 export const LOG_API_VERSION = 1;
 export const LOG_CHANNEL = 'diagnostics:record';
 export type LogEvent = string;
@@ -41,15 +43,6 @@ const names = [
   'URIError',
   'EvalError',
 ];
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-export function isOperationId(value: unknown): value is string {
-  return (
-    typeof value === 'string' &&
-    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
-  );
-}
 // Never retain messages, function names, URLs, filenames or arbitrary properties.
 export function sanitizeError(error: unknown): SafeError {
   try {

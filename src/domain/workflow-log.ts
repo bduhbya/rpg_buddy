@@ -1,5 +1,5 @@
 import type { Logger } from '../shared/logging-contract';
-import type { ValidationResult } from './instances/structural-validation';
+import type { ValidationResult } from './validation/definition-checks';
 
 export interface DomainLogging {
   logger: Logger;

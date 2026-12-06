@@ -67,11 +67,12 @@ let mainWindow: BrowserWindow | undefined;
 // Forge's packaged file URL contains platform separators and unescaped spaces.
 // Compare the same canonical URL Chromium uses, never a prefix or origin alone.
 const trustedDocument = new URL(MAIN_WINDOW_WEBPACK_ENTRY).href;
+// Every IPC handler checks requests against the current window and the trusted document.
+const trustedSource = [() => mainWindow?.webContents, trustedDocument] as const;
 const librarySelection = new LibrarySelection(app.getPath('userData'), logging);
 const sheetEditing = createSheetEditing(librarySelection, logging);
 const sheetCreation = createSheetCreationHandlers(
-  () => mainWindow?.webContents,
-  trustedDocument,
+  ...trustedSource,
   createSheetWorkflow(librarySelection, logging, sheetEditing),
   logging,
 );
@@ -80,39 +81,27 @@ ipcMain.handle(CREATE_CHARACTER_SHEET_CHANNEL, sheetCreation.handleCreateCharact
 ipcMain.handle(
   SHEET_LOADING_CHANNEL,
   createSheetLoadingHandler(
-    () => mainWindow?.webContents,
-    trustedDocument,
+    ...trustedSource,
     createSheetLoadingWorkflow(librarySelection, logging, sheetEditing),
     logging,
   ),
 );
 ipcMain.handle(
   SHEET_EDITING_CHANNEL,
-  createSheetEditingHandler(
-    () => mainWindow?.webContents,
-    trustedDocument,
-    sheetEditing.apply,
-    logging,
-  ),
+  createSheetEditingHandler(...trustedSource, sheetEditing.apply, logging),
 );
 ipcMain.handle(
   SHEET_EDIT_PREVIEW_CHANNEL,
-  createSheetEditPreviewHandler(
-    () => mainWindow?.webContents,
-    trustedDocument,
-    sheetEditing.preview,
-    logging,
-  ),
+  createSheetEditPreviewHandler(...trustedSource, sheetEditing.preview, logging),
 );
 ipcMain.handle(
   SHEET_SAVING_CHANNEL,
-  createSheetSavingHandler(() => mainWindow?.webContents, trustedDocument, sheetEditing, logging),
+  createSheetSavingHandler(...trustedSource, sheetEditing, logging),
 );
 ipcMain.handle(
   LIBRARY_SELECTION_CHANNEL,
   createLibraryHandler(
-    () => mainWindow?.webContents,
-    trustedDocument,
+    ...trustedSource,
     librarySelection,
     async (owner) => {
       const window = BrowserWindow.fromWebContents(owner);
@@ -126,10 +115,7 @@ ipcMain.handle(
     logging,
   ),
 );
-ipcMain.handle(
-  LOG_CHANNEL,
-  createLogHandler(() => mainWindow?.webContents, trustedDocument, logging),
-);
+ipcMain.handle(LOG_CHANNEL, createLogHandler(...trustedSource, logging));
 logging.record({
   event: 'application.lifecycle',
   step: 'process.start',
@@ -148,8 +134,7 @@ logging.record({
 ipcMain.handle(
   APPLICATION_INFO_CHANNEL,
   createApplicationInfoHandler(
-    () => mainWindow?.webContents,
-    trustedDocument,
+    ...trustedSource,
     () => ({
       name: app.getName(),
       version: app.getVersion(),

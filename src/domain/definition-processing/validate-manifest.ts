@@ -1,7 +1,7 @@
 import type { SystemManifest } from '../definitions/document-models';
 import { SOURCE_SHA256_PATTERN } from '../definitions/definition-patterns';
-import { childPointer, DefinitionChecks } from '../instances/structural-validation';
-import type { ValidationResult } from '../instances/structural-validation';
+import { childPointer, DefinitionChecks } from '../validation/definition-checks';
+import type { ValidationResult } from '../validation/definition-checks';
 
 /**
  * Validate a parsed v2 manifest and its document-local invariants.
@@ -36,10 +36,9 @@ export function validateSystemManifest(
         const key = JSON.stringify([reference.id, reference.version]);
         const previous = pairs.get(key);
         if (previous !== undefined) {
-          checks.issue(pointer, 'Template identity/version pair is repeated.', 'DUPLICATE_ID');
-          checks.diagnostics[checks.diagnostics.length - 1].related = [
+          checks.issue(pointer, 'Template identity/version pair is repeated.', 'DUPLICATE_ID', [
             { document, pointer: previous },
-          ];
+          ]);
         } else {
           pairs.set(key, pointer);
         }

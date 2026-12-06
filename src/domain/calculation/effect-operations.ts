@@ -1,5 +1,5 @@
 import type { EntryEffect } from '../definitions/document-models';
-import type { DefinitionChecks } from '../instances/structural-validation';
+import type { DefinitionChecks } from '../validation/definition-checks';
 
 type EffectOperationHandlers = {
   [Operation in EntryEffect['op']]: {

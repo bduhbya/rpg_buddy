@@ -1,11 +1,11 @@
 import type { ResolvedDefinitions } from '../domain/definition-processing/resolve-definitions';
 import type { InMemoryDefinitionCatalog } from '../domain/definition-processing/in-memory-definition-catalog';
 import type { Diagnostic } from '../domain/definitions/diagnostics';
-import { INSTANCE_ROLES } from '../domain/definitions/document-models';
+import { INSTANCE_ROLES, isInstanceRole } from '../domain/definitions/document-models';
 import type { Instance, InstanceRole } from '../domain/definitions/document-models';
 import { checkInstanceTemplate } from '../domain/instances/check-instance-template';
-import { DefinitionChecks } from '../domain/instances/structural-validation';
-import type { ValidationResult } from '../domain/instances/structural-validation';
+import { DefinitionChecks } from '../domain/validation/definition-checks';
+import type { ValidationResult } from '../domain/validation/definition-checks';
 import { validateInstanceSnapshot } from '../domain/instances/validate-instance-snapshot';
 import type { Logger } from '../shared/logging-contract';
 import { loadExactDefinitions } from './definition-loader';
@@ -50,7 +50,7 @@ export async function loadSavedInstance(
     if (checks.object(address, '', ['systemId', 'role', 'instanceId'])) {
       checks.slug(address.systemId, '/systemId');
       checks.slug(address.instanceId, '/instanceId');
-      if (!INSTANCE_ROLES.some((role) => role === address.role))
+      if (!isInstanceRole(address.role))
         checks.issue('/role', `Expected one of: ${INSTANCE_ROLES.join(', ')}.`);
     }
     const validated = checks.result<InstanceAddress>(address);

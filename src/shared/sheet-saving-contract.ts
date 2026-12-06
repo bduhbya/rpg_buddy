@@ -1,5 +1,5 @@
 import type { Diagnostic, DiagnosticCode } from '../domain/definitions/diagnostics';
-import { isOperationId, isRecord } from './logging-contract';
+import { isOperationId, isRecord } from './guards';
 import { isSystemId } from './library-selection';
 import type { SheetEditHandle } from './sheet-editing-contract';
 

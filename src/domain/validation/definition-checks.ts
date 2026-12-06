@@ -1,5 +1,5 @@
 import { DOCUMENT_SCHEMA_VERSION } from '../definitions/schema-version';
-import type { Diagnostic, DiagnosticCode } from '../definitions/diagnostics';
+import type { Diagnostic, DiagnosticCode, DiagnosticLocation } from '../definitions/diagnostics';
 import {
   DEFINITION_VERSION_PATTERN,
   FIELD_ID_PATTERN,
@@ -27,9 +27,20 @@ export class DefinitionChecks {
 
   constructor(readonly document: string) {}
 
-  // Record a diagnostic with this validation call's document label.
-  issue(pointer: string, message: string, code: DiagnosticCode = 'INVALID_STRUCTURE'): void {
-    this.diagnostics.push({ code, document: this.document, pointer, message });
+  // Record a diagnostic with this validation call's document label and any related locations.
+  issue(
+    pointer: string,
+    message: string,
+    code: DiagnosticCode = 'INVALID_STRUCTURE',
+    related?: DiagnosticLocation[],
+  ): void {
+    this.diagnostics.push({
+      code,
+      document: this.document,
+      pointer,
+      message,
+      ...(related === undefined ? {} : { related }),
+    });
   }
 
   /** True narrows to an object; property errors accumulate without stopping sibling checks. */
@@ -133,6 +144,14 @@ export class DefinitionChecks {
     if (!this.object(value, pointer, ['id', 'version'])) return false;
     this.slug(value.id, childPointer(pointer, 'id'));
     this.version(value.version, childPointer(pointer, 'version'));
+    return true;
+  }
+
+  // Check a request naming an exact system and template, plus any further required properties.
+  definitionRequest(value: unknown, required: readonly string[] = []): value is JsonObject {
+    if (!this.object(value, '', ['system', 'template', ...required])) return false;
+    this.reference(value.system, '/system');
+    this.reference(value.template, '/template');
     return true;
   }
 

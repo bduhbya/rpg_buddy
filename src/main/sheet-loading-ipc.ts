@@ -1,8 +1,8 @@
-import type { IpcMainInvokeEvent, WebContents } from 'electron';
+import type { WebContents } from 'electron';
 import type { Logger } from '../shared/logging-contract';
 import { isSheetLoadingRequest } from '../shared/sheet-loading-contract';
 import type { SheetLoadingWorkflow } from '../shared/sheet-loading-contract';
-import { isTrustedMainFrame } from './trusted-frame';
+import { createTrustedHandler } from './trusted-frame';
 import { createMainWorkflowLog } from './workflow-log';
 
 /**
@@ -22,13 +22,11 @@ export function createSheetLoadingHandler(
   const log = createMainWorkflowLog(logger, 'instance.load');
 
   // Authorize the sender before checking and dispatching its payload.
-  return function handleSheetLoading(event: IpcMainInvokeEvent, ...args: unknown[]) {
-    if (!isTrustedMainFrame(event, getOwner(), trustedDocument)) {
-      return log.ipcFailure('FORBIDDEN', 'sender.authorize');
-    }
-    if (args.length !== 1 || !isSheetLoadingRequest(args[0])) {
-      return log.ipcFailure('INVALID_REQUEST', 'payload.validate');
-    }
-    return requestSheet(args[0]);
-  };
+  return createTrustedHandler({
+    getOwner,
+    trustedDocument,
+    log,
+    isRequest: isSheetLoadingRequest,
+    dispatch: (request) => requestSheet(request),
+  });
 }

@@ -54,7 +54,7 @@ The build produces a runnable application directory under `out/`. Keep the compl
 
 Run `npm run typecheck` alongside unit tests and packaging: those commands transpile TypeScript without checking its types. Do not run development, packaging, and smoke tests concurrently because they share `.webpack/` output. Electron checks use its bundled Chromium; no separate Playwright browser download is needed. Test artifacts are written under `test-results/` and replaced on subsequent runs.
 
-For independent JSON contract and fixture verification, follow the Python environment setup in [data_contracts/README.md](data_contracts/README.md), then run:
+For JSON Schema and cross-file data integrity verification, follow the Python environment setup in [data_contracts/README.md](data_contracts/README.md), then run:
 
 ```powershell
 .\.venv-contracts\Scripts\python.exe data_contracts\verify_contracts.py

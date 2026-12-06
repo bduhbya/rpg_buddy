@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { IpcMainInvokeEvent, WebContents } from 'electron';
+import type { WebContents } from 'electron';
 import type { InMemoryDefinitionCatalog } from '../domain/definition-processing/in-memory-definition-catalog';
 import type { Instance } from '../domain/definitions/document-models';
 import { editInstance } from '../domain/instances/edit-instance';
@@ -17,7 +17,7 @@ import type {
   SheetEditResult,
 } from '../shared/sheet-editing-contract';
 import type { LibrarySelection } from './library-selection';
-import { isTrustedMainFrame } from './trusted-frame';
+import { createTrustedHandler } from './trusted-frame';
 import { createMainWorkflowLog } from './workflow-log';
 
 type SheetSource = 'created' | 'opened';
@@ -205,15 +205,13 @@ export function createSheetEditingHandler(
   const log = createMainWorkflowLog(logger, 'instance.edit');
 
   // Reject the sender and payload before dispatching to the edit session.
-  return function handleSheetEdit(event: IpcMainInvokeEvent, ...args: unknown[]): SheetEditResult {
-    if (!isTrustedMainFrame(event, getOwner(), trustedDocument)) {
-      return log.ipcFailure('FORBIDDEN', 'sender.authorize');
-    }
-    if (args.length !== 1 || !isSheetEditRequest(args[0])) {
-      return log.ipcFailure('INVALID_REQUEST', 'payload.validate');
-    }
-    return apply(args[0]);
-  };
+  return createTrustedHandler({
+    getOwner,
+    trustedDocument,
+    log,
+    isRequest: isSheetEditRequest,
+    dispatch: (request) => apply(request),
+  });
 }
 
 /**
@@ -233,20 +231,12 @@ export function createSheetEditPreviewHandler(
   const log = createMainWorkflowLog(logger, 'instance.edit');
 
   // Authorize and validate the request before evaluating any drafts.
-  return function handlePreview(
-    event: IpcMainInvokeEvent,
-    ...args: unknown[]
-  ): SheetEditPreviewResult {
-    if (!isTrustedMainFrame(event, getOwner(), trustedDocument)) {
-      return log.ipcFailure('FORBIDDEN', 'sender.authorize');
-    }
-    if (args.length !== 1 || !isSheetEditPreviewRequest(args[0])) {
-      return log.ipcFailure('INVALID_REQUEST', 'payload.validate');
-    }
-    try {
-      return preview(args[0]);
-    } catch (error) {
-      return log.ipcFailure('UNAVAILABLE', 'sheet.preview', error);
-    }
-  };
+  return createTrustedHandler({
+    getOwner,
+    trustedDocument,
+    log,
+    isRequest: isSheetEditPreviewRequest,
+    dispatch: (request) => preview(request),
+    dispatchFailureStep: 'sheet.preview',
+  });
 }

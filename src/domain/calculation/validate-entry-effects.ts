@@ -1,8 +1,8 @@
 import type { EntryEffect, Template } from '../definitions/document-models';
 import { validateEffectOperation } from './effect-operations';
-import type { LocatedDefinition } from '../definition-processing/in-memory-definition-catalog';
-import { childPointer, DefinitionChecks } from '../instances/structural-validation';
-import type { ValidationResult } from '../instances/structural-validation';
+import type { LocatedDefinition } from '../validation/located-definition';
+import { childPointer, DefinitionChecks } from '../validation/definition-checks';
+import type { ValidationResult } from '../validation/definition-checks';
 
 export interface LocatedEntryEffect {
   effect: EntryEffect;
@@ -72,8 +72,9 @@ export function checkEntriesAndCollectEffects(
       if (typeof entry.id === 'string') {
         const previous = ids.get(entry.id);
         if (previous !== undefined) {
-          checks.issue(`${pointer}/id`, `Entry ID "${entry.id}" is repeated.`, 'DUPLICATE_ID');
-          checks.diagnostics.at(-1)!.related = [{ document: checks.document, pointer: previous }];
+          checks.issue(`${pointer}/id`, `Entry ID "${entry.id}" is repeated.`, 'DUPLICATE_ID', [
+            { document: checks.document, pointer: previous },
+          ]);
         } else ids.set(entry.id, `${pointer}/id`);
       }
       if (!checks.array(entry.effects, `${pointer}/effects`)) continue;
@@ -95,10 +96,8 @@ export function checkEntriesAndCollectEffects(
             `${effectPointer}/target`,
             `More than one effect targets "${effect.target}".`,
             'MODIFIER_CONFLICT',
+            [{ document: previous.document, pointer: `${previous.pointer}/target` }],
           );
-          checks.diagnostics.at(-1)!.related = [
-            { document: previous.document, pointer: `${previous.pointer}/target` },
-          ];
         } else {
           effectsByTarget.set(effect.target, {
             effect,

@@ -1,182 +1,224 @@
-"""Schema and cross-document checks for contract documents and fixtures.
+"""Data-integrity checks for the contract schemas and every authored data file.
 
-Public methods accept untrusted dictionaries. TypedDict casts occur only after
-schema validation; annotations themselves never replace runtime validation.
+The verifier checks that each schema is a valid JSON Schema, that every example
+and runtime-library data file conforms to its schema, and that files agree with
+one another: folder names match IDs and versions, exact references resolve, and
+IDs are unique. Contract rules inside a single document, such as section
+membership, expression types or effect conflicts, belong to the TypeScript
+validators in src/domain and their Vitest suites.
 """
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
-from datetime import datetime
-from typing import cast
+import re
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Final, cast
 
-from jsonschema import Draft202012Validator, FormatChecker
+from jsonschema import Draft202012Validator, SchemaError, ValidationError
 
-from .expressions import expression_type, reject_dependency_cycles
-from .helpers import DATA_CONTRACTS, ContractViolation, read_json, require, safe_number
+from .helpers import DATA_CONTRACTS, REPOSITORY, ContractViolation, display_path, read_json, require
 from .models import (
-    DOCUMENT_SCHEMA_VERSION, SOURCE_ONLY_INSTANCE_SCHEMA_VERSION,
-    DefinitionReference, Entry, Manifest, PresentedField,
-    RawDocument, SheetSnapshot, Template,
+    DOCUMENT_KINDS, DOCUMENT_SCHEMA_VERSION, DefinitionReference, DocumentKind, Instance,
+    Manifest, RawDocument, Template,
+)
+
+SCHEMA_DIRECTORY: Final = DATA_CONTRACTS / f'v{DOCUMENT_SCHEMA_VERSION}'
+EXAMPLES_DIRECTORY: Final = DATA_CONTRACTS / 'examples' / f'v{DOCUMENT_SCHEMA_VERSION}'
+RUNTIME_SYSTEMS_DIRECTORY: Final = REPOSITORY / 'runtime-library' / 'RPG_systems'
+EXAMPLES_PREFIX: Final = EXAMPLES_DIRECTORY.relative_to(REPOSITORY).as_posix()
+RUNTIME_PREFIX: Final = RUNTIME_SYSTEMS_DIRECTORY.relative_to(REPOSITORY).as_posix()
+EXAMPLES_BUNDLE: Final = 'examples'
+ROLE_DIRECTORIES: Final = {'characters': 'character', 'monsters': 'monster'}
+
+# Each supported data file location, relative to the repository root with forward slashes.
+EXAMPLE_MANIFEST_PATH_PATTERN: Final = re.compile(rf'^{re.escape(EXAMPLES_PREFIX)}/system\.json$')
+EXAMPLE_TEMPLATE_PATH_PATTERN: Final = re.compile(
+    rf'^{re.escape(EXAMPLES_PREFIX)}/templates/(?P<id>[^/]+)/(?P<version>[^/]+)/template\.json$'
+)
+EXAMPLE_INSTANCE_PATH_PATTERN: Final = re.compile(
+    rf'^{re.escape(EXAMPLES_PREFIX)}/[^/]+\.instance\.json$'
+)
+RUNTIME_ACTIVE_MANIFEST_PATH_PATTERN: Final = re.compile(
+    rf'^{re.escape(RUNTIME_PREFIX)}/(?P<system>[^/]+)/system\.json$'
+)
+RUNTIME_ARCHIVED_MANIFEST_PATH_PATTERN: Final = re.compile(
+    rf'^{re.escape(RUNTIME_PREFIX)}/(?P<system>[^/]+)/manifests/(?P<version>[^/]+)/system\.json$'
+)
+RUNTIME_TEMPLATE_PATH_PATTERN: Final = re.compile(
+    rf'^{re.escape(RUNTIME_PREFIX)}/(?P<system>[^/]+)/templates/(?P<id>[^/]+)/(?P<version>[^/]+)/template\.json$'
+)
+RUNTIME_INSTANCE_PATH_PATTERN: Final = re.compile(
+    rf'^{re.escape(RUNTIME_PREFIX)}/(?P<system>[^/]+)/(?P<directory>characters|monsters)/(?P<id>[^/]+)\.json$'
 )
 
 
+@dataclass(frozen=True)
+class DataFile:
+    """A parsed data file and its repository-relative path with forward slashes."""
+    path: str
+    document: RawDocument
+
+
+@dataclass(frozen=True)
+class Location:
+    """What a data file's path says about it: document kind, bundle and folder names."""
+    kind: DocumentKind
+    bundle: str
+    placement: str
+    names: Mapping[str, str]
+
+
+def locate(path: str) -> Location:
+    """Classify a data file by its path, rejecting files outside the supported layout."""
+    if EXAMPLE_MANIFEST_PATH_PATTERN.match(path):
+        return Location('system', EXAMPLES_BUNDLE, 'example', {})
+    if match := EXAMPLE_TEMPLATE_PATH_PATTERN.match(path):
+        return Location('template', EXAMPLES_BUNDLE, 'example', match.groupdict())
+    if EXAMPLE_INSTANCE_PATH_PATTERN.match(path):
+        return Location('instance', EXAMPLES_BUNDLE, 'example', {})
+    if match := RUNTIME_ACTIVE_MANIFEST_PATH_PATTERN.match(path):
+        return Location('system', f"runtime:{match['system']}", 'active', match.groupdict())
+    if match := RUNTIME_ARCHIVED_MANIFEST_PATH_PATTERN.match(path):
+        return Location('system', f"runtime:{match['system']}", 'archive', match.groupdict())
+    if match := RUNTIME_TEMPLATE_PATH_PATTERN.match(path):
+        return Location('template', f"runtime:{match['system']}", 'runtime', match.groupdict())
+    if match := RUNTIME_INSTANCE_PATH_PATTERN.match(path):
+        return Location('instance', f"runtime:{match['system']}", 'runtime', match.groupdict())
+    raise ContractViolation(f'{path}: not a recognized data file location')
+
+
+def discover_data_files() -> list[DataFile]:
+    """Read every JSON file under the examples and runtime-library roots in path order."""
+    paths = [
+        *EXAMPLES_DIRECTORY.rglob('*.json'),
+        *(RUNTIME_SYSTEMS_DIRECTORY.rglob('*.json') if RUNTIME_SYSTEMS_DIRECTORY.is_dir() else []),
+    ]
+    return [
+        DataFile(path.relative_to(REPOSITORY).as_posix(), read_json(path)) for path in sorted(paths)
+    ]
+
+
+def _reference(document: DefinitionReference | Manifest | Template) -> tuple[str, str]:
+    """Return a document's or reference's exact ID and version pair."""
+    return (document['id'], document['version'])
+
+
+@dataclass
+class _Bundle:
+    """The manifests, templates and sheets that may refer to one another."""
+    manifests: dict[tuple[str, str], tuple[str, Manifest]]
+    templates: dict[tuple[str, str, str], tuple[str, Template]]
+    instances: list[tuple[str, Instance]]
+    active: list[tuple[str, RawDocument]]
+
+
 class ContractVerifier:
-    """Validate schema and semantic integrity without evaluating arithmetic."""
+    """Validate schemas, schema conformance and cross-file integrity without contract semantics."""
 
-    def __init__(self) -> None:
-        self.validators: dict[str, Draft202012Validator] = {}
-        format_checker = FormatChecker()
-        for name in ('system', 'template', 'instance'):
-            schema = read_json(DATA_CONTRACTS / f'v{DOCUMENT_SCHEMA_VERSION}' / f'{name}.schema.json')
-            Draft202012Validator.check_schema(schema)
-            self.validators[name] = Draft202012Validator(schema, format_checker=format_checker)
+    def __init__(self, schema_directory: Path = SCHEMA_DIRECTORY) -> None:
+        """Load and check the schemas; tests may point at a temporary schema directory."""
+        schema_paths = sorted(schema_directory.glob('*.schema.json'))
+        require(
+            [path.name for path in schema_paths]
+            == sorted(f'{kind}.schema.json' for kind in DOCUMENT_KINDS),
+            f'{display_path(schema_directory)}: expected exactly the system, template and instance schemas',
+        )
+        self.validators: dict[DocumentKind, Draft202012Validator] = {}
+        for kind in DOCUMENT_KINDS:
+            path = schema_directory / f'{kind}.schema.json'
+            schema = read_json(path)
+            # Reject an invalid schema before any data file is checked against it.
+            try:
+                Draft202012Validator.check_schema(schema)
+            except SchemaError as error:
+                raise ContractViolation(
+                    f'{display_path(path)}: invalid JSON Schema at '
+                    f'{error.json_path}: {error.message}'
+                ) from error
+            self.validators[kind] = Draft202012Validator(schema)
 
-    def validate_template(self, document: RawDocument) -> Template:
-        self.validators['template'].validate(document)
-        template = cast(Template, document)
-        field_ids = [field['id'] for field in template['inputs']]
-        field_ids.extend(field['id'] for field in template['derived'])
-        require(len(field_ids) == len(set(field_ids)), 'Duplicate field ID')
-
-        section_ids = [section['id'] for section in template['sections']]
-        require(len(section_ids) == len(set(section_ids)), 'Duplicate section ID')
-        section_members = [
-            field_id for section in template['sections'] for field_id in section['fields']
-        ]
-        require(sorted(section_members) == sorted(field_ids),
-                'Every field must occur in exactly one section')
-        for field in template['inputs']:
-            safe_number(field['minimum'])
-            safe_number(field['maximum'])
-            safe_number(field['default'])
-            require(field['minimum'] <= field['default'] <= field['maximum'],
-                    f"Default/bounds mismatch for {field['id']}")
-
-        derived_ids = {derived['id'] for derived in template['derived']}
-        require(set(template['modifierTargets']) <= derived_ids,
-                'Modifier targets must reference declared derived fields')
-        dependencies: dict[str, set[str]] = {}
-        for derived in template['derived']:
-            references: set[str] = set()
-            result_type = expression_type(derived['expression'], set(field_ids), references)
-            require(result_type == 'number', f"{derived['id']} must return a number")
-            dependencies[derived['id']] = references
-        reject_dependency_cycles(dependencies)
-        return template
-
-    def _validate_entries(self, allowed_targets: Collection[str], entries: list[Entry]) -> None:
-        """Verify identities and target compatibility after schema validation."""
-        entry_ids: set[str] = set()
-        targets: set[str] = set()
-        for entry in entries:
-            require(entry['id'] not in entry_ids, f"Duplicate entry ID: {entry['id']}")
-            entry_ids.add(entry['id'])
-            for effect in entry['effects']:
-                target = effect['target']
-                require(target in allowed_targets, f'Invalid target: {target}')
-                require(target not in targets, f'Conflicting effects on {target}')
-                targets.add(target)
-
-    @staticmethod
-    def validate_values(source_values: Mapping[str, object], template: Template) -> None:
-        expected_ids = {field['id'] for field in template['inputs']}
-        require(set(source_values) == expected_ids, 'Missing or extra editable fields')
-        for field in template['inputs']:
-            value = safe_number(source_values[field['id']])
-            require(value == int(value) and field['minimum'] <= value <= field['maximum'],
-                    f"{field['id']} must be an integer in {field['minimum']}..{field['maximum']}")
-
-    def validate_sheet_snapshot(self, document: RawDocument) -> SheetSnapshot:
-        """Check stored sheet integrity without definitions or arithmetic."""
-        version = document.get('schemaVersion')
-        if type(version) in (int, float) and version == SOURCE_ONLY_INSTANCE_SCHEMA_VERSION:
-            raise ContractViolation(
-                'UNSUPPORTED_SCHEMA_VERSION at /schemaVersion: '
-                f'Instance v{SOURCE_ONLY_INSTANCE_SCHEMA_VERSION} has no stored final '
-                f'results. Keep the original and recreate the sheet in instance v{DOCUMENT_SCHEMA_VERSION}.'
-            )
-        require(version == DOCUMENT_SCHEMA_VERSION,
-                'UNSUPPORTED_SCHEMA_VERSION at /schemaVersion: '
-                f'Expected instance schema v{DOCUMENT_SCHEMA_VERSION}.')
-        self.validators['instance'].validate(document)
-        sheet = cast(SheetSnapshot, document)
-        self._validate_timestamps(sheet)
-
-        for values in (sheet['values'], sheet['derived']):
-            for value in values.values():
-                safe_number(value)
-        input_ids = set(sheet['values'])
-        derived_ids = set(sheet['derived'])
-        require(input_ids.isdisjoint(derived_ids), 'Editable and derived field IDs must be disjoint')
-        field_ids = input_ids | derived_ids
-        presentation = sheet['presentation']
-        fields = presentation['fields']
-        require(set(fields) == field_ids, 'Presentation must label exactly the stored fields')
-        for field_id in input_ids:
-            require('unit' not in fields[field_id], f'Editable field {field_id} cannot have a unit')
-        sections = presentation['sections']
-        require(len({section['id'] for section in sections}) == len(sections),
-                'Duplicate presentation section ID')
-        members = [field_id for section in sections for field_id in section['fields']]
-        require(len(members) == len(field_ids) and set(members) == field_ids,
-                'Each stored field must occur in exactly one presentation section')
-        self._validate_entries(derived_ids, sheet['entries'])
-        return sheet
-
-    def validate_sheet(
-        self, document: RawDocument, raw_template: RawDocument, raw_manifest: RawDocument,
-    ) -> SheetSnapshot:
-        """Check a stored sheet against its exact definitions without evaluating results."""
-        sheet = self.validate_sheet_snapshot(document)
-        template = self._validate_instance_identity(sheet, raw_template, raw_manifest)
-        self.validate_values(sheet['values'], template)
-        require(set(sheet['derived']) == {field['id'] for field in template['derived']},
-                'Stored derived fields must match the template')
-
-        fields: dict[str, PresentedField] = {
-            field['id']: {'label': field['label']} for field in template['inputs']
-        }
-        for derived in template['derived']:
-            presented: PresentedField = {'label': derived['label']}
-            if 'unit' in derived:
-                presented['unit'] = derived['unit']
-            fields[derived['id']] = presented
-        require(sheet['presentation']['sections'] == template['sections']
-                and sheet['presentation']['fields'] == fields,
-                'Stored presentation must match the template')
-        for entry in sheet['entries']:
-            for effect in entry['effects']:
-                target = effect['target']
-                require(target in template['modifierTargets'], f'Invalid template target: {target}')
-        return sheet
-
-    def _validate_instance_identity(
-        self, instance: SheetSnapshot, raw_template: RawDocument, raw_manifest: RawDocument,
-    ) -> Template:
-        self.validators['system'].validate(raw_manifest)
-        template = self.validate_template(raw_template)
-        manifest = cast(Manifest, raw_manifest)
-        expected_system: DefinitionReference = {'id': manifest['id'], 'version': manifest['version']}
-        require(instance['system'] == template['system'] == expected_system,
-                'Instance/template/system references disagree')
-        expected_template: DefinitionReference = {'id': template['id'], 'version': template['version']}
-        require(instance['template'] == expected_template, 'Template reference mismatch')
-        require(instance['template'] in manifest['templates'], 'Template absent from manifest')
-        require(instance['entityType'] == template['entityType'], 'Entity type mismatch')
-        return template
-
-    @staticmethod
-    def _validate_timestamps(instance: SheetSnapshot) -> None:
-        created = instance['createdAt']
-        modified = instance['modifiedAt']
+    def validate_document(self, kind: DocumentKind, document: RawDocument, path: str) -> None:
+        """Validate one document against its schema, naming the file and location on failure."""
         try:
-            for timestamp in (created, modified):
-                # Python omits year 0000. Year 2000 has the same Gregorian leap-day rules.
-                calendar_time = '2000' + timestamp[4:] if timestamp.startswith('0000-') else timestamp
-                datetime.fromisoformat(calendar_time)
-        except ValueError as error:
-            raise ContractViolation(f'Invalid calendar timestamp: {error}') from error
-        # Keep fractional precision beyond datetime's microseconds.
-        created_key = (created[:19], created[20:-1].rstrip('0'))
-        modified_key = (modified[:19], modified[20:-1].rstrip('0'))
-        require(created_key <= modified_key, 'Creation must not be later than modification')
+            self.validators[kind].validate(document)
+        except ValidationError as error:
+            raise ContractViolation(
+                f'{path}: {kind} schema violation at {error.json_path}: {error.message}'
+            ) from error
+
+    def verify(self, files: Iterable[DataFile]) -> None:
+        """Check every file against its schema, then check the files against one another."""
+        bundles: dict[str, _Bundle] = {}
+        for file in files:
+            location = locate(file.path)
+            self.validate_document(location.kind, file.document, file.path)
+            bundle = bundles.setdefault(location.bundle, _Bundle({}, {}, [], []))
+            self._index(file, location, bundle)
+        for name, bundle in bundles.items():
+            self._check_references(name, bundle)
+
+    def _index(self, file: DataFile, location: Location, bundle: _Bundle) -> None:
+        """Check that a file's folder names agree with its IDs, then record it in its bundle."""
+        path, names = file.path, location.names
+        if location.kind == 'system':
+            manifest = cast(Manifest, file.document)
+            if 'system' in names:
+                require(manifest['id'] == names['system'],
+                        f"{path}: system ID {manifest['id']!r} must match its folder")
+            if location.placement == 'active':
+                bundle.active.append((path, file.document))
+                return
+            if 'version' in names:
+                require(manifest['version'] == names['version'],
+                        f"{path}: system version {manifest['version']!r} must match its folder")
+            system_key = _reference(manifest)
+            require(system_key not in bundle.manifests, f'{path}: repeats system {system_key}')
+            bundle.manifests[system_key] = (path, manifest)
+        elif location.kind == 'template':
+            template = cast(Template, file.document)
+            require(_reference(template) == (names['id'], names['version']),
+                    f'{path}: template ID and version must match their folders')
+            if 'system' in names:
+                require(template['system']['id'] == names['system'],
+                        f'{path}: template system ID must match its system folder')
+            template_key = (template['system']['id'], *_reference(template))
+            require(template_key not in bundle.templates, f'{path}: repeats template {template_key}')
+            bundle.templates[template_key] = (path, template)
+        else:
+            instance = cast(Instance, file.document)
+            if 'id' in names:
+                require(instance['id'] == names['id'], f'{path}: sheet ID must match its filename')
+                require(instance['role'] == ROLE_DIRECTORIES[names['directory']],
+                        f'{path}: sheet role must match its folder')
+                require(instance['system']['id'] == names['system'],
+                        f'{path}: sheet system ID must match its system folder')
+            bundle.instances.append((path, instance))
+
+    @staticmethod
+    def _check_references(name: str, bundle: _Bundle) -> None:
+        """Check active copies, manifest template lists, sheet references and sheet IDs."""
+        for path, active in bundle.active:
+            archived = bundle.manifests.get((str(active['id']), str(active['version'])))
+            require(archived is not None and archived[1] == active,
+                    f'{path}: the active manifest must equal its archived copy')
+        for path, manifest in bundle.manifests.values():
+            system: DefinitionReference = {'id': manifest['id'], 'version': manifest['version']}
+            for reference in manifest['templates']:
+                template = bundle.templates.get((manifest['id'], *_reference(reference)))
+                if template is None:
+                    raise ContractViolation(
+                        f'{path}: listed template {_reference(reference)} has no template file'
+                    )
+                require(template[1]['system'] == system,
+                        f'{template[0]}: system reference must match the manifest that lists it')
+        sheet_ids: dict[tuple[str, str], str] = {}
+        for path, instance in bundle.instances:
+            listed = bundle.manifests.get(_reference(instance['system']))
+            if listed is None:
+                raise ContractViolation(f'{path}: system reference has no manifest in {name}')
+            require(instance['template'] in listed[1]['templates'],
+                    f'{path}: template reference must be listed in its system manifest')
+            key = (instance['role'], instance['id'])
+            require(key not in sheet_ids, f'{path}: repeats the sheet ID used by {sheet_ids.get(key)}')
+            sheet_ids[key] = path

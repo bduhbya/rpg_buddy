@@ -75,6 +75,18 @@ test('the monster owns its explicit effect while the shared template stays gener
   expect(monster.entries[0].metadata?.sourceRegisterRefs).toEqual(['S6', 'S7']);
 });
 
+test('example citations name the rulebook and never a development phase', () => {
+  const { template, monster } = loadFixtures();
+  const citations = [...template.inputs, ...template.derived].flatMap(
+    ({ sourceRefs }) => sourceRefs,
+  );
+  expect(citations.length).toBeGreaterThan(0);
+  for (const citation of [...citations, monster.entries[0].source]) {
+    expect(citation).toContain('Rogue Trader');
+    expect(citation).not.toContain('Phase');
+  }
+});
+
 test('each fixture load is independent of mutations in another test', () => {
   const first = loadFixtures();
   first.character.values.strength = 0;

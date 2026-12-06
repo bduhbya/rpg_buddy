@@ -2,31 +2,18 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, open, rename, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import type { DiagnosticCode } from '../domain/definitions/diagnostics';
 import type { Instance } from '../domain/definitions/document-models';
 import { parseStrictJson } from '../domain/definitions/strict-json';
 import { checkInstanceTemplate } from '../domain/instances/check-instance-template';
-import type { ValidationResult } from '../domain/instances/structural-validation';
+import type { ValidationResult } from '../domain/validation/definition-checks';
 import { sameInstanceContent } from '../domain/instances/same-instance-content';
 import { validateInstanceSnapshot } from '../domain/instances/validate-instance-snapshot';
 import type { Logger } from '../shared/logging-contract';
 import { loadExactDefinitions } from './definition-loader';
 import { inspectLibraryEntry, isPortableSlug } from './library-entries';
-import { readLibraryJsonWithBytes, resolveLibraryRoot } from './library-json';
+import { libraryFailure, readLibraryJsonWithBytes, resolveLibraryRoot } from './library-json';
 import { savedInstancePath } from './library-paths';
 import { createMainWorkflowLog } from './workflow-log';
-
-// Use the shared diagnostic shape for persistence failures without leaking OS error text.
-function failure(
-  document: string,
-  message: string,
-  code: DiagnosticCode = 'INVALID_VALUE',
-): Extract<ValidationResult<never>, { success: false }> {
-  return {
-    success: false,
-    diagnostics: [{ document, code, message, pointer: '' }],
-  };
-}
 
 // Require ordinary system directories and create only the role directory when absent.
 async function prepareDirectory(root: string, document: string): Promise<boolean> {
@@ -109,7 +96,10 @@ export async function saveInstance(
     // Both IDs become path components. Apply Windows device-name rules on every platform
     // so a library can be moved to Windows with its IDs intact.
     if ([sheet.system.id, sheet.id].some((id) => !isPortableSlug(id))) {
-      return log.diagnosticFailure(failure(document, 'Use a portable system and sheet ID.'), step);
+      return log.diagnosticFailure(
+        libraryFailure(document, 'INVALID_VALUE', 'Use a portable system and sheet ID.'),
+        step,
+      );
     }
     document = savedInstancePath(sheet.system.id, sheet.role, sheet.id);
     log.record({ step, outcome: 'succeeded', level: 'info' });
@@ -135,7 +125,11 @@ export async function saveInstance(
     step = 'target.prepare';
     if (!(await prepareDirectory(root.value, document))) {
       return log.diagnosticFailure(
-        failure(document, 'Use ordinary system and role directories with their canonical names.'),
+        libraryFailure(
+          document,
+          'INVALID_VALUE',
+          'Use ordinary system and role directories with their canonical names.',
+        ),
         step,
       );
     }
@@ -152,7 +146,11 @@ export async function saveInstance(
     });
     if (!lock) {
       return log.failure(
-        failure(document, 'Another save is in progress or a previous save needs recovery.'),
+        libraryFailure(
+          document,
+          'INVALID_VALUE',
+          'Another save is in progress or a previous save needs recovery.',
+        ),
         { step, outcome: 'rejected', level: 'warn', reason: 'SAVE_LOCKED' },
       );
     }
@@ -162,24 +160,28 @@ export async function saveInstance(
     const backupState = await inspectLibraryEntry(root.value, backupDocument, 'file');
     if (primaryState === 'unsafe' || backupState === 'unsafe') {
       return log.diagnosticFailure(
-        failure(document, 'Use ordinary files with canonical names.'),
+        libraryFailure(document, 'INVALID_VALUE', 'Use ordinary files with canonical names.'),
         step,
       );
     }
     // A lone backup may be the only recoverable revision. Leave it for explicit recovery.
     if (primaryState === 'missing' && backupState === 'present') {
       return log.diagnosticFailure(
-        failure(document, 'Recover the existing backup before saving to this path.'),
+        libraryFailure(
+          document,
+          'INVALID_VALUE',
+          'Recover the existing backup before saving to this path.',
+        ),
         step,
       );
     }
 
     if (primaryState === 'missing' && expectedPredecessor) {
       return log.diagnosticFailure(
-        failure(
+        libraryFailure(
           document,
-          'The saved sheet is missing. Restore it or reopen the library before retrying.',
           'SAVE_CONFLICT',
+          'The saved sheet is missing. Restore it or reopen the library before retrying.',
         ),
         'predecessor.validate',
       );
@@ -195,7 +197,11 @@ export async function saveInstance(
       if (!previous.success) return log.diagnosticFailure(previous, step);
       if (!isPredecessor(previous.value, sheet)) {
         return log.diagnosticFailure(
-          failure(document, 'A different sheet already occupies this path.', 'IDENTITY_MISMATCH'),
+          libraryFailure(
+            document,
+            'IDENTITY_MISMATCH',
+            'A different sheet already occupies this path.',
+          ),
           step,
         );
       }
@@ -205,10 +211,10 @@ export async function saveInstance(
         !isDeepStrictEqual(previous.value, expectedPredecessor)
       ) {
         return log.diagnosticFailure(
-          failure(
+          libraryFailure(
             document,
-            'The saved sheet has changed. Reopen it before saving again.',
             'SAVE_CONFLICT',
+            'The saved sheet has changed. Reopen it before saving again.',
           ),
           step,
         );
@@ -248,8 +254,9 @@ export async function saveInstance(
     return { success: true, value: sheet };
   } catch {
     return log.failure(
-      failure(
+      libraryFailure(
         document,
+        'INVALID_VALUE',
         'The sheet could not be saved. Check library permissions and available space, then retry.',
       ),
       { step, outcome: 'failed', level: 'error', reason: 'SAVE_IO_FAILED' },

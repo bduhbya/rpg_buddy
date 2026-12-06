@@ -1,67 +1,53 @@
-"""Fixture loading and test builders, including deliberately malformed JSON.
+"""Shared fixtures and builders, including deliberately malformed data files.
 
 RawDocument is appropriate here because rejection tests must construct invalid
-shapes. Accepted documents are narrowed by ContractVerifier after schema checks.
+shapes. Each test receives its own deep copies of the discovered files.
 """
 from __future__ import annotations
 
 import copy
 import unittest
-from collections.abc import Sequence
+from collections.abc import Callable
 
-from jsonschema import ValidationError
-
-from ..helpers import DATA_CONTRACTS, ContractViolation, read_json
 from ..models import RawDocument
-from ..validation import ContractVerifier
+from ..validation import EXAMPLES_PREFIX, RUNTIME_PREFIX, ContractVerifier, DataFile, discover_data_files
 
-
-def trait(entry_id: str, target: str, factor: object = 2) -> RawDocument:
-    return {
-        'id': entry_id, 'category': 'trait', 'label': entry_id,
-        'description': 'User-selected feature',
-        'effects': [{'op': 'multiply', 'target': target, 'factor': factor}],
-    }
-
-
-def replace_value(document: RawDocument, path: Sequence[str], value: object) -> None:
-    """Edit malformed test input using an explicit sequence of object keys."""
-    container = document
-    for key in path[:-1]:
-        container = container[key]
-    container[path[-1]] = value
+EXAMPLE_MANIFEST = f'{EXAMPLES_PREFIX}/system.json'
+EXAMPLE_TEMPLATE = f'{EXAMPLES_PREFIX}/templates/creature-core/1.0.1/template.json'
+EXAMPLE_CHARACTER = f'{EXAMPLES_PREFIX}/explorator.instance.json'
+EXAMPLE_MONSTER = f'{EXAMPLES_PREFIX}/ork-freebooter.instance.json'
+RUNTIME_SYSTEM = f'{RUNTIME_PREFIX}/rogue-trader'
+RUNTIME_ACTIVE_MANIFEST = f'{RUNTIME_SYSTEM}/system.json'
+RUNTIME_ARCHIVED_MANIFEST = f'{RUNTIME_SYSTEM}/manifests/1.0.1/system.json'
+RUNTIME_TEMPLATE = f'{RUNTIME_SYSTEM}/templates/creature-core/1.0.1/template.json'
 
 
 class ContractTestCase(unittest.TestCase):
     """Shared fixtures only; test methods live in the focused test modules."""
     verifier: ContractVerifier
-    manifest: RawDocument
-    template: RawDocument
-    character: RawDocument
-    monster: RawDocument
-    sheet: RawDocument
-    explorator: RawDocument
-    ork: RawDocument
+    discovered: list[DataFile]
+    files: list[DataFile]
 
     @classmethod
     def setUpClass(cls) -> None:
         cls.verifier = ContractVerifier()
-        examples = DATA_CONTRACTS / 'examples/v2'
-        cls.manifest = read_json(examples / 'system.json')
-        reference = next(ref for ref in cls.manifest['templates'] if ref['id'] == 'creature-core')
-        cls.template = read_json(
-            examples / 'templates' / reference['id'] / reference['version'] / 'template.json'
-        )
-        cls.character = read_json(examples / 'explorator.instance.json')
-        cls.monster = read_json(examples / 'ork-freebooter.instance.json')
+        cls.discovered = discover_data_files()
 
     def setUp(self) -> None:
         # Each case gets its own copies, so order cannot change the fixtures.
-        self.sheet = copy.deepcopy(self.template)
-        self.explorator = copy.deepcopy(self.character)
-        self.ork = copy.deepcopy(self.monster)
+        self.files = copy.deepcopy(self.discovered)
 
-    def assert_invalid_instance(self, instance: RawDocument) -> None:
-        # Programming errors such as KeyError are not successful rejections.
-        with self.assertRaises((ContractViolation, ValidationError)):
-            self.verifier.validate_sheet(instance, self.sheet, self.manifest)
+    def document(self, path: str) -> RawDocument:
+        """Return a copy of the discovered document at a repository-relative path."""
+        return copy.deepcopy(next(file.document for file in self.discovered if file.path == path))
+
+    def edited(self, path: str, edit: Callable[[RawDocument], None]) -> list[DataFile]:
+        """Return the discovered files with one document changed by the edit callback."""
+        files = []
+        for file in self.files:
+            if file.path == path:
+                document = copy.deepcopy(file.document)
+                edit(document)
+                file = DataFile(path, document)
+            files.append(file)
+        return files
