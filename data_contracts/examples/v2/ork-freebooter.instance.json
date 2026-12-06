@@ -40,9 +40,11 @@
         }
       ],
       "metadata": {
-        "sourceReview": "specs/2026-10-28_source-review-scope/source-review.md",
+        "sourceReview": "specs/milestones/m1-first-functional/2026-10-28_source-review-scope/source-review.md",
         "sourceRegisterRefs": ["S6", "S7"],
-        "requirementRefs": ["specs/2026-10-28_data-contracts/requirements.md: DC-8"]
+        "requirementRefs": [
+          "specs/milestones/m1-first-functional/2026-10-28_data-contracts/requirements.md: DC-8"
+        ]
       }
     }
   ],

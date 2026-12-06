@@ -34,7 +34,7 @@ Only explicit positive safe-integer multiplication on template-declared derived 
 
 Effect operation validation and execution share the exhaustive registry in `src/domain/calculation/effect-operations.ts`. Extending `EntryEffect` requires handlers for the new operation at compile time, plus an explicit versioned contract/schema change and acceptance tests.
 
-Run `npm run test:unit -- tests/unit/domain/effect-operations.test.ts tests/unit/domain/validate-entry-effects.test.ts tests/unit/domain/calculate-with-entries.test.ts` for operation, entry and effect integration coverage. The Python contract verifier retains independent document integrity checks; its overlapping arithmetic evaluator has been retired. See the [domain architecture](architecture.md) for the file-labeled flow and the [Phase 10 walkthrough](../../specs/2026-11-04_instance-entry-effects/validation.md) for reproducible review steps.
+Run `npm run test:unit -- tests/unit/domain/effect-operations.test.ts tests/unit/domain/validate-entry-effects.test.ts tests/unit/domain/calculate-with-entries.test.ts` for operation, entry and effect integration coverage. The Python contract verifier retains independent document integrity checks; its overlapping arithmetic evaluator has been retired. See the [domain architecture](architecture.md) for the file-labeled flow and the [Phase 10 walkthrough](../../specs/milestones/m1-first-functional/2026-11-04_instance-entry-effects/validation.md) for reproducible review steps.
 
 ## Instance creation
 

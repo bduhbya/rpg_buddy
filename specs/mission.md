@@ -67,4 +67,4 @@ Later milestones may add NPC libraries, campaigns, encounter participants, initi
 
 Before implementing each phase, create a phase specification under `specs/<date_phase_name>/`. Each specification defines scope, expected behavior, data contracts, acceptance criteria, verification steps, and exclusions. Resolve material uncertainties with the user before implementing dependent behavior.
 
-Keep phases small enough for a human to inspect and verify. Record verification results and any accepted deviations with the phase specification. Update the constitution when a phase would change a constitutional decision; do not silently diverge from it.
+Keep phases small enough for a human to inspect and verify. Record verification results and any accepted deviations with the phase specification. When a milestone is verified, archive its phase specifications under `specs/milestones/<milestone-id>/`. Update the constitution when a phase would change a constitutional decision; do not silently diverge from it.
