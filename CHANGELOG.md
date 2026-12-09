@@ -2,6 +2,35 @@
 
 Entries summarize development changes by date and may be updated before committing.
 
+## 2026-12-09
+
+- Completed the Phase 28 character sheet source review for Rogue Trader. A new `supported_systems/` folder holds maintained rulebook reviews, separate from the project's specifications, with an index per system and the source edition recorded.
+- Registered every field on both printed sheet pages, numbered 1 to 81, with its printed label, field kind, proposed identifier and governing rules document. Approved lower camel-case identifiers and treated page 2's repeated characteristics block as the same fields as page 1.
+- Documented the rules behind each sheet area with rulebook page citations, restated rules, application decisions and recomputed worked examples. The areas are characteristics and advances, skills, specialist skills and untrained use, movement, Base Leap and Base Jump, lifting, experience and Rank, Wounds, Fatigue, Fate Points, Corruption and Insanity degrees, armour by location and Armour Weight, and Profit Factor.
+- Recorded the user's rulings on 19 open questions. Key decisions:
+  - Characteristics store their final value, and an advance adds or removes 5 in the same edit.
+  - Skill levels can be changed manually.
+  - Current Wounds is the Wounds remaining.
+  - The Insanity degree never falls automatically.
+  - Armour values are derived from equipped rows by highest Armour Points, and power armour is left out of Armour Weight.
+  - Profit Factor is stored on each sheet.
+- Listed the rules the application records but does not automate, such as tests, dice rolls, situational modifiers and GM awards, and noted interface ideas for later phases.
+
+## 2026-12-06
+
+- Completed a technical debt review. Recorded fourteen ranked findings with decisions, fixed the accepted small findings without changing behavior, and deferred two larger ones to a roadmap replan.
+- Consolidated shared code: an expression operation registry, shared template formula and validation checks, a trusted IPC handler helper, and hooks extracted from the editable sheet for save destinations and draft previews. Narrowed the Python verifier to data integrity and moved the remaining checks to TypeScript tests.
+- Archived the Milestone 1 phase specifications under `specs/milestones/m1-first-functional/` with their own roadmap. The active roadmap now opens on Milestone 2. Added a Markdown link checker (`npm run check:links`) that also runs in CI, and repaired previously broken links.
+
+## 2026-12-03
+
+- Planned Milestone 2, a complete Rogue Trader character sheet. Added its goals and exclusions to the mission and broke the work into Phases 26–83, starting with technical debt cleanup and the Milestone 1 archive. Schema and definition versions stay fluid until the first release, and the rulebook bestiary is planned to load read-only.
+
+## 2026-11-26
+
+- Completed the first functional milestone. Verified that saved characters and monsters reopen after a full app restart with their recorded results and unchanged files, and recorded human acceptance.
+- Fixed sheet creation so changing the display name clears the previous result, keeping **View sheet** disabled until another creation succeeds.
+
 ## 2026-11-25
 
 - Added library saving for Rogue Trader characters and monsters. Newly created sheets open in edit mode on their first visit. The edit toolbar shows **Save** and the role-specific library destination. Users can save a new sheet without editing it, and successful saves refresh the saved-sheet list. Read-only sheets have no save controls.

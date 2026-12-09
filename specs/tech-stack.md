@@ -40,6 +40,8 @@ The first milestone uses a fixed list of reviewed Rogue Trader traits. The secon
 
 Separate rules documents are reserved for reusable mechanics shared across templates, such as common lookup tables or named calculations. Templates may reference those definitions through explicit, versioned dependencies. Do not duplicate a formula in both places or introduce a shared-rules abstraction before a concrete need is identified.
 
+Source reviews live outside `specs/` in [`supported_systems/`](../supported_systems/README.md), one folder per system. They record the publication, sheet fields, rules, formulas, worked examples and approved interpretations that contracts, templates and library content cite. They are maintained as rules are implemented or corrected.
+
 Rulebook citations are independent of development provenance. Phase/review/requirement references may appear only in optional documentary metadata and must not become runtime dependencies.
 
 The sheet snapshot preserves semantic presentation metadata. The Phase 22 Rogue Trader component uses the manual's character sheet as its visual specification for supported data and owns screen grouping, ordering, and placement. A configurable presentation specification is deferred until after the first functional milestone.
