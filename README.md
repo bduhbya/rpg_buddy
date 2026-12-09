@@ -4,7 +4,7 @@ RPG Buddy is a desktop companion for tabletop RPG players and game masters. It a
 
 The project is in early development. The Electron/React application launches, displays application information through an isolated process bridge, and supports local diagnostic logging. Data contracts, TypeScript domain types, example character/monster data, and a unit-test harness are in place. Domain definition validation, base calculations and explicit instance-entry effects are implemented. Character sheet interfaces and library save/load workflows are still under development.
 
-See the [roadmap](specs/roadmap.md) for planned work and [technology and architecture](specs/tech-stack.md) for the project's technical direction. Contract documentation and Python verification setup are in [data_contracts/README.md](data_contracts/README.md).
+See the [roadmap](specs/roadmap.md) for planned work and [technology and architecture](specs/tech-stack.md) for the project's technical direction. Contract documentation and Python verification setup are in [data_contracts/README.md](data_contracts/README.md). Rulebook source reviews are in [supported_systems/](supported_systems/README.md).
 
 For domain development, see the [API reference](src/domain/README.md) and [architecture guide](src/domain/architecture.md).
 
